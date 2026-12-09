@@ -106,10 +106,26 @@ function readAppCacheExcludes(): string[] {
   }
 }
 
-async function listSubdirs(root: string): Promise<string[]> {
+async function listSubdirs(
+  root: string,
+  followLinks = false,
+): Promise<string[]> {
   try {
     const entries = await fsp.readdir(root, { withFileTypes: true });
-    return entries.filter((e) => e.isDirectory()).map((e) => e.name);
+    // A symlinked app dir (relocated home) is a Dirent symlink, not a
+    // directory: keep it when its target is a directory. Only callers that
+    // then look for a fixed cache child name follow links; a wholesale
+    // candidate must never be a link that could point at user data.
+    const keep = await Promise.all(
+      entries.map(
+        async (e) =>
+          e.isDirectory() ||
+          (followLinks &&
+            e.isSymbolicLink() &&
+            (await isDirectory(path.join(root, e.name)))),
+      ),
+    );
+    return entries.filter((_, i) => keep[i]).map((e) => e.name);
   } catch {
     return [];
   }
@@ -226,12 +242,13 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
     const kept: Array<
       Candidate & {
         safety: CacheCategory["safety"];
+        matched: boolean;
         reason: string;
         appKey: string;
       }
     > = [];
     for (const candidate of candidates) {
-      const { verdict, reason } = classifyCachePath(candidate.dir);
+      const { verdict, reason, matched } = classifyCachePath(candidate.dir);
       if (verdict === "never" || verdict === "claimed") {
         printVerbose(
           `app-caches: skipping ${candidate.dir} (${verdict}: ${reason})`,
@@ -249,7 +266,7 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
         );
         continue;
       }
-      kept.push({ ...candidate, safety: verdict, reason, appKey });
+      kept.push({ ...candidate, safety: verdict, matched, reason, appKey });
     }
     mark(`classify + exclude (${kept.length} kept)`);
 
@@ -268,16 +285,28 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
     }
     mark(`empty-check (${nonEmpty.length} non-empty of ${kept.length})`);
 
+    // Two aliases of one folder (symlinked app dirs) must be sized and
+    // cleared once: keep the first candidate per resolved path.
+    const realDirs = await Promise.all(
+      nonEmpty.map((c) => fsp.realpath(c.dir).catch(() => c.dir)),
+    );
+    const seenReal = new Set<string>();
+    const unique = nonEmpty.filter((_, i) => {
+      if (seenReal.has(realDirs[i])) return false;
+      seenReal.add(realDirs[i]);
+      return true;
+    });
+
     // Size everything (up to a hard ceiling) BEFORE bounding, so that when
     // there are more than MAX_CANDIDATES we keep the largest by size rather
     // than whichever came first in readdir order - the biggest caches are
     // exactly the ones worth surfacing.
-    let toSize = nonEmpty;
-    if (nonEmpty.length > HARD_MAX_CANDIDATES) {
+    let toSize = unique;
+    if (unique.length > HARD_MAX_CANDIDATES) {
       printVerbose(
-        `app-caches: ${nonEmpty.length} non-empty candidates exceed the hard cap; sizing the first ${HARD_MAX_CANDIDATES} in directory order`,
+        `app-caches: ${unique.length} non-empty candidates exceed the hard cap; sizing the first ${HARD_MAX_CANDIDATES} in directory order`,
       );
-      toSize = nonEmpty.slice(0, HARD_MAX_CANDIDATES);
+      toSize = unique.slice(0, HARD_MAX_CANDIDATES);
     }
 
     // Size all candidates concurrently; getCachedDirectorySize internally
@@ -311,6 +340,7 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
           ageInDays,
           priority: "normal",
           safety: candidate.safety,
+          matched: candidate.matched,
           useCase: "development",
           appKey: candidate.appKey,
         };
@@ -362,7 +392,7 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
       skipDirs: string[] = [],
     ): Promise<void> => {
       const skipLower = skipDirs.map((d) => d.toLowerCase());
-      for (const app of await listSubdirs(root)) {
+      for (const app of await listSubdirs(root, true)) {
         if (skipLower.includes(app.toLowerCase())) continue;
         for (const kind of kinds) {
           const dir = path.join(root, app, kind);

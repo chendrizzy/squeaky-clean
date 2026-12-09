@@ -6,7 +6,13 @@ import {
 } from "../utils/cli";
 import { cacheManager } from "../cleaners";
 
-export async function sizesCommand(_options: any): Promise<void> {
+export async function sizesCommand(options: any): Promise<void> {
+  if (options?.json) {
+    // Machine-readable: raw CacheInfo list only, nothing else on stdout.
+    const infos = await cacheManager.getAllCacheInfo({ showProgress: false });
+    console.log(JSON.stringify(infos, null, 2));
+    return;
+  }
   try {
     // Use real-time parallel progress tracking
     printInfo("Scanning cache directories...");

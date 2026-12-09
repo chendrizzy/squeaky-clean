@@ -189,31 +189,35 @@ export async function getDirectorySize(
   // is used instead.
   timeoutMs: number = 60000,
 ): Promise<number> {
+  let target: string;
   try {
     const stats = await fs.stat(dirPath);
     if (!stats.isDirectory()) {
       return stats.size;
     }
+    // du and the walker never follow a symlinked operand (relocated homes:
+    // ~/.cache -> /Volumes/X/...), so size the directory it points at.
+    target = await fs.realpath(dirPath);
   } catch {
     return 0;
   }
 
   if (!isWindows) {
-    const duSize = await duDirectorySize(dirPath, timeoutMs);
+    const duSize = await duDirectorySize(target, timeoutMs);
     if (typeof duSize === "number") return duSize;
     // du timed out on a tree too large to finish in budget: estimate rather
     // than run the (even slower) JS walker over the same tree. Exact bytes are
     // not needed for discovery display, and this avoids a second timeout.
-    if (duSize === "timeout") return getEstimatedDirectorySize(dirPath);
+    if (duSize === "timeout") return getEstimatedDirectorySize(target);
     // duSize === null: du is unavailable/errored - fall through to the walker.
   }
 
   // Windows (no du) or du unavailable: bounded JS walker, estimate as a last
   // resort.
   try {
-    return await withTimeout(walkDirectorySize(dirPath), timeoutMs);
+    return await withTimeout(walkDirectorySize(target), timeoutMs);
   } catch {
-    return getEstimatedDirectorySize(dirPath);
+    return getEstimatedDirectorySize(target);
   }
 }
 

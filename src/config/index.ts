@@ -1,6 +1,6 @@
 import { UserConfig, AppCacheGroupAxis } from "../types";
 import { resolveStoredHierarchy } from "../utils/groupHierarchy";
-import fs from "fs";
+import * as fs from "fs";
 import path from "path";
 import os from "os";
 
@@ -155,12 +155,44 @@ class ConfigManager {
     return { ...defaultConfig };
   }
 
-  private saveStore(): void {
+  /**
+   * Strict read for unattended/destructive paths: a missing file is the
+   * defaults, but an unreadable or unparseable one throws instead of silently
+   * falling back to defaults (which could widen what an unattended run cleans).
+   */
+  loadStrict(): UserConfig {
+    if (!fs.existsSync(this.configPath)) return { ...defaultConfig };
+    let parsed: unknown;
     try {
-      ensureConfigDir(path.dirname(this.configPath));
-      fs.writeFileSync(this.configPath, JSON.stringify(this.store, null, 2));
-    } catch {
-      // Ignore write errors (e.g., in tests or sandboxed environments)
+      parsed = JSON.parse(fs.readFileSync(this.configPath, "utf-8"));
+    } catch (e) {
+      throw new Error(
+        `Config ${this.configPath} is unreadable or corrupt; refusing to use defaults (${(e as Error).message})`,
+      );
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new Error(
+        `Config ${this.configPath} is not a JSON object; refusing to use defaults`,
+      );
+    this.store = this.deepMerge(defaultConfig, parsed);
+    return this.store;
+  }
+
+  /** Atomic: temp file in the same dir, then rename. Throws on failure. */
+  private saveStore(): void {
+    const dir = path.dirname(this.configPath);
+    ensureConfigDir(dir);
+    const tmp = path.join(dir, `.config.json.${process.pid}.${Date.now()}.tmp`);
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(this.store, null, 2));
+      fs.renameSync(tmp, this.configPath);
+    } catch (e) {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        /* temp may not exist */
+      }
+      throw e;
     }
   }
 

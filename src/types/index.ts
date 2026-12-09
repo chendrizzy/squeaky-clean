@@ -30,6 +30,8 @@ export interface CacheCategory {
   lastModified?: Date;
   priority: "critical" | "important" | "normal" | "low";
   safety?: SafetyTier;
+  /** false when the tier is the classifier's unmatched fallback; unattended plans require true. */
+  matched?: boolean;
   useCase:
     | "development"
     | "testing"

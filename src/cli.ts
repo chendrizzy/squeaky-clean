@@ -274,10 +274,12 @@ program
   .option("--json", "output as JSON")
   .action(async (options) => {
     try {
-      printHeader("Cache Sizes");
+      // The global --json captures the flag; read it via the output format.
+      const json = options.json || config.getOutputFormat() === "json";
+      if (!json) printHeader("Cache Sizes");
 
       const { sizesCommand } = await import("./commands/sizes");
-      await sizesCommand(options);
+      await sizesCommand({ ...options, json });
     } catch (error) {
       printError(
         `Failed to get cache sizes: ${error instanceof Error ? error.message : error}`,

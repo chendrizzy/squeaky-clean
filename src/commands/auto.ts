@@ -13,6 +13,7 @@ import {
   freedBytes,
   volumeLabel,
 } from "../utils/volumes";
+import { withCleanLock } from "../ub/cleanLock";
 import ora from "ora";
 import inquirer from "inquirer";
 
@@ -250,10 +251,12 @@ export async function autoCommand(options: AutoOptions): Promise<void> {
     try {
       // `include` clears exactly the recommended caches without re-scanning
       // every other cleaner just to build an exclude list.
-      const results = await cacheManager.cleanAllCaches({
-        dryRun: Boolean(options.dryRun),
-        include: cachesToClean,
-      });
+      const run = () =>
+        cacheManager.cleanAllCaches({
+          dryRun: Boolean(options.dryRun),
+          include: cachesToClean,
+        });
+      const results = options.dryRun ? await run() : await withCleanLock(run);
 
       cleanSpinner.stop();
 

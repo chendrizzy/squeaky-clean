@@ -1,0 +1,86 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import * as fs from "fs";
+import path from "path";
+import { vol, fs as mfs } from "memfs";
+import { ConfigManager, defaultConfig } from "../../config/index";
+
+// fs is memfs (src/test/setup.ts); homedir is /home/testuser.
+const cfgPath = () => new ConfigManager().getConfigPath();
+
+describe("ConfigManager strict load and atomic save", () => {
+  beforeEach(() => vol.reset());
+
+  it("loadStrict returns defaults when no file exists", () => {
+    expect(new ConfigManager().loadStrict().tools.npm).toBe(
+      defaultConfig.tools.npm,
+    );
+  });
+
+  it("loadStrict refuses a corrupt config while the lenient load still uses defaults", () => {
+    const p = cfgPath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, "{ not json");
+    const m = new ConfigManager();
+    expect(m.get().tools.npm).toBe(defaultConfig.tools.npm);
+    expect(() => m.loadStrict()).toThrow(/corrupt/);
+  });
+
+  it("loadStrict refuses a non-object config", () => {
+    const p = cfgPath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, "[1,2]");
+    expect(() => new ConfigManager().loadStrict()).toThrow(/not a JSON object/);
+  });
+
+  it("loadStrict merges a valid file over defaults", () => {
+    const p = cfgPath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify({ tools: { npm: false } }));
+    const c = new ConfigManager().loadStrict();
+    expect(c.tools.npm).toBe(false);
+    expect(c.tools.yarn).toBe(defaultConfig.tools.yarn);
+  });
+
+  it("set() writes via temp file + rename and leaves no temp file", () => {
+    const m = new ConfigManager();
+    const renames: string[][] = [];
+    const orig = mfs.renameSync;
+    (mfs as any).renameSync = (a: string, b: string) => {
+      renames.push([a, b]);
+      return orig(a, b);
+    };
+    try {
+      m.set({ output: { verbose: true } } as any);
+    } finally {
+      (mfs as any).renameSync = orig;
+    }
+    expect(renames).toHaveLength(1);
+    expect(path.dirname(renames[0][0])).toBe(path.dirname(m.getConfigPath()));
+    expect(renames[0][1]).toBe(m.getConfigPath());
+    expect(
+      JSON.parse(fs.readFileSync(m.getConfigPath(), "utf-8")).output.verbose,
+    ).toBe(true);
+    expect(fs.readdirSync(path.dirname(m.getConfigPath()))).toEqual([
+      "config.json",
+    ]);
+  });
+
+  it("a failed write throws, keeps the old file intact and removes the temp", () => {
+    const m = new ConfigManager();
+    m.set({ output: { verbose: true } } as any);
+    const before = fs.readFileSync(m.getConfigPath(), "utf-8");
+    const orig = mfs.renameSync;
+    (mfs as any).renameSync = () => {
+      throw new Error("EIO");
+    };
+    try {
+      expect(() => m.set({ output: { verbose: false } } as any)).toThrow("EIO");
+    } finally {
+      (mfs as any).renameSync = orig;
+    }
+    expect(fs.readFileSync(m.getConfigPath(), "utf-8")).toBe(before);
+    expect(fs.readdirSync(path.dirname(m.getConfigPath()))).toEqual([
+      "config.json",
+    ]);
+  });
+});

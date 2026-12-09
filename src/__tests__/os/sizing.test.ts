@@ -62,6 +62,19 @@ describe(`getDirectorySize (real filesystem, ${os.platform()})`, () => {
     expect(size).toBeLessThan(256 * 1024);
   });
 
+  // Relocated homes: ~/.cache, ~/.bun etc. are symlinks to another drive.
+  // BSD/GNU du do not follow a symlinked operand by default, so sizing the
+  // link itself reported ~0 bytes for a multi-GB target.
+  it("sizes the target when the path itself is a symlink to a directory", async () => {
+    const real = path.join(tmp, "real-target");
+    await fs.mkdir(real);
+    await fs.writeFile(path.join(real, "big.bin"), Buffer.alloc(256 * 1024));
+    const link = path.join(tmp, "link-to-target");
+    await fs.symlink(real, link);
+
+    expect(await getDirectorySize(link)).toBeGreaterThanOrEqual(256 * 1024);
+  });
+
   it("returns 0 for a non-existent path", async () => {
     expect(await getDirectorySize(path.join(tmp, "does-not-exist"))).toBe(0);
   });
