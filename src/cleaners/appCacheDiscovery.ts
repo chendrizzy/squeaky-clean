@@ -16,7 +16,12 @@ interface Candidate {
   relId: string;
   /** Human-readable name. */
   name: string;
+  /** Explicit file paths to offer instead of the whole dir (aged log files). */
+  files?: Array<{ path: string; size: number; mtime: Date }>;
 }
+
+/** DiagnosticReports files younger than this are kept (crash logs in use). */
+const DIAGNOSTIC_REPORT_MIN_AGE_DAYS = 14;
 
 /** Fixed per-app cache child names checked one level under app dirs. */
 const APP_CHILD_KINDS_DARWIN = [
@@ -24,6 +29,9 @@ const APP_CHILD_KINDS_DARWIN = [
   "Code Cache",
   "GPUCache",
   "DawnCache",
+  "DawnGraphiteCache",
+  "DawnWebGPUCache",
+  path.join("Service Worker", "CacheStorage"),
   "GrShaderCache",
   "ShaderCache",
   "CachedData",
@@ -80,18 +88,32 @@ export function appKeyForRelId(relId: string): string {
 }
 
 /**
- * Match an (already-slugged, lowercase) appKey against a user exclude pattern.
- * Patterns containing * or ? are globbed via minimatch; plain patterns match
- * exactly OR as a substring, so "spotify" excludes "com.spotify.client"
- * without the user needing to write a glob.
+ * Match an app against a user exclude pattern. Plain patterns are a
+ * case-insensitive EXACT match on the (slugged) appKey or the display name,
+ * never a substring: "dia" excludes Dia but not "media-tool" or "Arcadia".
+ * Patterns containing * or ? are globbed via minimatch for deliberate
+ * wildcards ("com.apple.*").
  */
-export function matchesExclude(appKey: string, patterns: string[]): boolean {
+export function matchesExclude(
+  appKey: string,
+  patterns: string[],
+  displayName?: string,
+): boolean {
+  const names = [appKey];
+  if (displayName) names.push(displayName.trim().toLowerCase());
   return patterns.some((raw) => {
     const p = raw.trim().toLowerCase();
     if (!p) return false;
-    if (p.includes("*") || p.includes("?")) return minimatch(appKey, p);
-    return appKey === p || appKey.includes(p);
+    if (p.includes("*") || p.includes("?"))
+      return names.some((n) => minimatch(n, p));
+    return names.includes(p);
   });
+}
+
+/** Raw (unslugged) app segment of a relId, used as the display name. */
+function appNameForRelId(relId: string): string {
+  const parts = relId.split("/");
+  return parts.length > 1 ? parts[1] : parts[0];
 }
 
 /** User-configured appKey exclude patterns (empty when unset). */
@@ -260,7 +282,10 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
       // orthogonal to the manual-consent gate: excluding an app removes it
       // entirely; it never relaxes protection on anything that is kept.
       const appKey = appKeyForRelId(candidate.relId);
-      if (excludeGlobs.length > 0 && matchesExclude(appKey, excludeGlobs)) {
+      if (
+        excludeGlobs.length > 0 &&
+        matchesExclude(appKey, excludeGlobs, appNameForRelId(candidate.relId))
+      ) {
         printVerbose(
           `app-caches: excluding ${candidate.dir} (appKey "${appKey}" matches user exclude)`,
         );
@@ -317,7 +342,9 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
     // are measured at clean time, not here).
     let categories = await Promise.all(
       toSize.map(async (candidate): Promise<CacheCategory> => {
-        const size = await getCachedDirectorySize(candidate.dir, false, 4000);
+        const size = candidate.files
+          ? candidate.files.reduce((sum, f) => sum + f.size, 0)
+          : await getCachedDirectorySize(candidate.dir, false, 4000);
         let lastModified: Date | undefined;
         let ageInDays: number | undefined;
         try {
@@ -334,7 +361,9 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
           id: makeId(candidate.relId),
           name: candidate.name,
           description: `${candidate.reason} (${candidate.dir})`,
-          paths: [candidate.dir],
+          paths: candidate.files
+            ? candidate.files.map((f) => f.path)
+            : [candidate.dir],
           size,
           lastModified,
           ageInDays,
@@ -406,6 +435,65 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
       }
     };
 
+    // Chromium-family profile caches: <app>/<Default|Profile N>/<kind>, with
+    // the profile dirs optionally under "User Data" (Arc, Dia) or
+    // "BraveSoftware/Brave-Browser" (Brave). Google (Chrome) is skipped:
+    // chrome.ts owns it.
+    const addProfileChildren = async (
+      root: string,
+      relPrefix: string,
+      kinds: string[],
+    ): Promise<void> => {
+      for (const app of await listSubdirs(root, true)) {
+        if (["caches", "google"].includes(app.toLowerCase())) continue;
+        for (const nested of [
+          [],
+          ["User Data"],
+          ["BraveSoftware", "Brave-Browser"],
+        ]) {
+          const base = path.join(root, app, ...nested);
+          for (const profile of await listSubdirs(base, true)) {
+            if (!/^(Default|Profile \d+)$/.test(profile)) continue;
+            for (const kind of kinds) {
+              const dir = path.join(base, profile, kind);
+              if (!(await isDirectory(dir))) continue;
+              candidates.push({
+                dir,
+                relId: [relPrefix, app, ...nested, profile, kind].join("/"),
+                name: `App Support: ${[app, ...nested, profile, kind].join("/")}`,
+              });
+            }
+          }
+        }
+      }
+    };
+
+    // Old DiagnosticReports files, offered file by file (never the folder).
+    const addAgedDiagnosticReports = async (dir: string): Promise<void> => {
+      const cutoff =
+        Date.now() - DIAGNOSTIC_REPORT_MIN_AGE_DAYS * 24 * 60 * 60 * 1000;
+      const files: NonNullable<Candidate["files"]> = [];
+      try {
+        for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
+          if (!e.isFile()) continue;
+          const file = path.join(dir, e.name);
+          const st = await fsp.stat(file);
+          if (st.mtime.getTime() < cutoff) {
+            files.push({ path: file, size: st.size, mtime: st.mtime });
+          }
+        }
+      } catch {
+        return;
+      }
+      if (files.length === 0) return;
+      candidates.push({
+        dir,
+        relId: "logs/DiagnosticReports",
+        name: `DiagnosticReports older than ${DIAGNOSTIC_REPORT_MIN_AGE_DAYS} days`,
+        files,
+      });
+    };
+
     // Sandboxed-app caches live inside each app's container, under a fixed
     // Caches subpath - never the app's Data root. The bundle id is a path
     // segment, so the same safety rules (never/claimed/manual/...) apply.
@@ -440,7 +528,15 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
         // The Caches subdir is scanned wholesale above, not per-app.
         ["Caches"],
       );
+      await addProfileChildren(
+        path.join(home, "Library", "Application Support"),
+        "app-support",
+        APP_CHILD_KINDS_DARWIN,
+      );
       await addSubdirs(path.join(home, "Library", "Logs"), "logs");
+      await addAgedDiagnosticReports(
+        path.join(home, "Library", "Logs", "DiagnosticReports"),
+      );
       // ~/.cache may be a symlink; readdir uses it as-is (never resolved).
       await addSubdirs(path.join(home, ".cache"), "dot-cache");
       // Sandboxed / Mac App Store apps keep caches in their container, not
@@ -517,7 +613,13 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
     // Drop any non-absolute candidate: an empty os.homedir() (stripped env)
     // would otherwise produce paths resolved against the current directory,
     // including the win32 Temp path built from an unset LOCALAPPDATA.
-    return candidates.filter((candidate) => path.isAbsolute(candidate.dir));
+    // The whole-dir DiagnosticReports candidate from addSubdirs is replaced by
+    // the aged-files candidate (same relId carries `files`).
+    return candidates.filter(
+      (candidate) =>
+        path.isAbsolute(candidate.dir) &&
+        !(candidate.relId === "logs/DiagnosticReports" && !candidate.files),
+    );
   }
 }
 

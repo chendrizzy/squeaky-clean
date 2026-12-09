@@ -251,9 +251,7 @@ describe("getDiscoveryRoots", () => {
 
 describe("classifyCachePath matched flag", () => {
   it("is false for an unmatched path (probably-safe fallback)", () => {
-    const r = classifyCachePath(
-      `${H}/Library/Application Support/SomeUnknownApp/Cache`,
-    );
+    const r = classifyCachePath(`${H}/Library/Caches/SomeUnknownApp`);
     expect(r.verdict).toBe("probably-safe");
     expect(r.matched).toBe(false);
   });
@@ -264,5 +262,84 @@ describe("classifyCachePath matched flag", () => {
     expect(classifyCachePath(`${H}/Library/Caches/Homebrew`).matched).toBe(
       true,
     );
+  });
+});
+
+describe("disk-watch allowlist rules (probably-safe, matched)", () => {
+  it.each([
+    "puppeteer",
+    "codex-runtimes",
+    "refact",
+    "mole",
+    "pre-commit",
+    "convex",
+    "hyperframes",
+  ])("offers ~/.cache/%s as matched probably-safe", (name) => {
+    const r = classifyCachePath(`${H}/.cache/${name}`);
+    expect(r.verdict).toBe("probably-safe");
+    expect(r.matched).toBe(true);
+  });
+
+  it("never offers ML stores or uv from ~/.cache as probably-safe", () => {
+    for (const name of [
+      "huggingface",
+      "torch",
+      "whisper",
+      "modelscope",
+      "suno",
+    ]) {
+      expect(classifyCachePath(`${H}/.cache/${name}`).verdict).toBe("manual");
+    }
+    expect(classifyCachePath(`${H}/.cache/uv`).verdict).toBe("caution");
+  });
+
+  it("does not match look-alike or nested ~/.cache names", () => {
+    expect(classifyCachePath(`${H}/.cache/puppeteer-extra`).matched).toBe(
+      false,
+    );
+    expect(classifyCachePath(`${H}/.cache/other/mole`).matched).toBe(false);
+  });
+
+  it("classifies Electron Cache and Service Worker/CacheStorage as matched probably-safe", () => {
+    for (const p of [
+      `${H}/Library/Application Support/SomeElectron/Cache`,
+      `${H}/Library/Application Support/SomeElectron/Default/Cache`,
+      `${H}/Library/Application Support/SomeElectron/Service Worker/CacheStorage`,
+    ]) {
+      const r = classifyCachePath(p);
+      expect(r.verdict).toBe("probably-safe");
+      expect(r.matched).toBe(true);
+    }
+  });
+
+  it("treats Dawn*Cache as safe", () => {
+    for (const k of ["DawnGraphiteCache", "DawnWebGPUCache"]) {
+      expect(
+        classifyCachePath(`${H}/Library/Application Support/SomeElectron/${k}`)
+          .verdict,
+      ).toBe("safe");
+    }
+  });
+
+  it("keeps browsers other than Chrome at caution (no process check in scans) and Chrome claimed", () => {
+    for (const p of [
+      `${H}/Library/Application Support/Dia/User Data/Default/Cache`,
+      `${H}/Library/Application Support/Arc/User Data/Default/GPUCache`,
+      `${H}/Library/Application Support/BraveSoftware/Brave-Browser/Default/Cache`,
+      `${H}/Library/Application Support/Microsoft Edge/Default/Code Cache`,
+    ]) {
+      expect(classifyCachePath(p).verdict).toBe("caution");
+    }
+    expect(
+      classifyCachePath(
+        `${H}/Library/Application Support/Google/Chrome/Default/Cache`,
+      ).verdict,
+    ).toBe("claimed");
+  });
+
+  it("classifies DiagnosticReports as matched probably-safe", () => {
+    const r = classifyCachePath(`${H}/Library/Logs/DiagnosticReports`);
+    expect(r.verdict).toBe("probably-safe");
+    expect(r.matched).toBe(true);
   });
 });

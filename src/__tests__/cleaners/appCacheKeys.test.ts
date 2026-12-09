@@ -37,9 +37,19 @@ describe("matchesExclude", () => {
     expect(matchesExclude("com.google.chrome", ["com.apple.*"])).toBe(false);
   });
 
-  it("matches plain patterns as a case-insensitive substring", () => {
-    expect(matchesExclude("com.spotify.client", ["spotify"])).toBe(true);
-    expect(matchesExclude("com.spotify.client", ["Spotify"])).toBe(true);
+  it("matches plain patterns as a case-insensitive whole name, never a substring", () => {
+    expect(matchesExclude("com.spotify.client", ["COM.Spotify.Client"])).toBe(
+      true,
+    );
+    expect(matchesExclude("com.spotify.client", ["spotify"])).toBe(false);
+    expect(matchesExclude("com.spotify.client", ["*spotify*"])).toBe(true);
+  });
+
+  it("matches the display name exactly: dia excludes Dia, not media-tool or Arcadia", () => {
+    expect(matchesExclude("dia", ["dia"], "Dia")).toBe(true);
+    expect(matchesExclude("media-tool", ["dia"], "media-tool")).toBe(false);
+    expect(matchesExclude("arcadia", ["dia"], "Arcadia")).toBe(false);
+    expect(matchesExclude("some-app", ["my app"], "My App")).toBe(true);
   });
 
   it("matches exactly", () => {

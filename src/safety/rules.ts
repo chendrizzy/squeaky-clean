@@ -382,16 +382,52 @@ const RULES: ClassificationRule[] = [
     reason: "Chat/meeting app cache; risky while the app is running",
   },
   {
+    // Chromium-family browsers other than Chrome (chrome.ts owns Chrome). No
+    // process check runs during scans (no spawns), so fail closed to caution.
+    test: /^(bravesoftware|brave-browser|microsoft edge)$/i,
+    verdict: "caution",
+    reason: "Browser cache; risky while the browser is running",
+  },
+  {
     test: /^uv$/i,
     verdict: "caution",
     reason:
       "uv package cache; 80GB-class re-downloads, prefer `uv cache clean`",
   },
 
+  // ------------------------------------------------- probably-safe (matched)
+  {
+    // Explicit allowlist of ~/.cache children that are pure re-downloadable
+    // caches. huggingface/torch/whisper/modelscope/suno stay manual above and
+    // uv stays caution (waits for `uv cache prune`); never add them here.
+    test: full(
+      /\/\.cache\/(puppeteer|codex-runtimes|refact|mole|pre-commit|convex|hyperframes)$/,
+    ),
+    verdict: "probably-safe",
+    reason: "Re-downloadable tool cache; regenerated on next use",
+  },
+  {
+    test: full(/\/library\/logs\/diagnosticreports(\/|$)/),
+    verdict: "probably-safe",
+    reason:
+      "Crash/diagnostic reports; discovery offers only files over 14 days old",
+  },
+  {
+    // Chromium/Electron HTTP and service-worker caches under App Support
+    // (browsers and chat apps are caught by the caution rules above).
+    test: (ctx) =>
+      ctx.full.includes("/application support/") &&
+      !ctx.full.includes("/application support/caches/") &&
+      (ctx.base === "cache" ||
+        /\/service worker\/cachestorage$/.test(ctx.full)),
+    verdict: "probably-safe",
+    reason: "Chromium/Electron HTTP or service-worker cache; regenerated",
+  },
+
   // ----------------------------------------------------------------- safe
   {
     test: base(
-      /^(gpucache|code cache|shadercache|grshadercache|dawncache|dawngraphitecache|cacheddata)$/i,
+      /^(gpucache|code cache|shadercache|grshadercache|dawn\w*cache|cacheddata)$/i,
     ),
     verdict: "safe",
     reason: "GPU/shader/code cache; regenerated transparently",

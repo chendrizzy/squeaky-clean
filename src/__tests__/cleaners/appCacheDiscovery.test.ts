@@ -333,3 +333,118 @@ describe("AppCacheDiscoveryCleaner", () => {
     });
   });
 });
+
+describe("disk-watch rules discovery", () => {
+  const discover = async () =>
+    new AppCacheDiscoveryCleaner().getCacheCategories();
+
+  beforeEach(() => {
+    vol.reset();
+    vi.mocked(getCachedDirectorySize).mockResolvedValue(1024);
+  });
+
+  it("offers only the allowlisted ~/.cache children as matched probably-safe", async () => {
+    vol.fromJSON({
+      [`${H}/.cache/puppeteer/chrome/f`]: "x",
+      [`${H}/.cache/codex-runtimes/f`]: "x",
+      [`${H}/.cache/pre-commit/f`]: "x",
+      [`${H}/.cache/huggingface/f`]: "x",
+      [`${H}/.cache/uv/f`]: "x",
+    });
+    const byId = new Map((await discover()).map((c) => [c.id, c]));
+    for (const id of ["puppeteer", "codex-runtimes", "pre-commit"]) {
+      const c = byId.get(`app-caches:dot-cache/${id}`);
+      expect(c?.safety).toBe("probably-safe");
+      expect(c?.matched).toBe(true);
+    }
+    expect(byId.get("app-caches:dot-cache/huggingface")?.safety).toBe("manual");
+    expect(byId.get("app-caches:dot-cache/uv")?.safety).toBe("caution");
+  });
+
+  it("finds Chromium profile caches for Dia/Arc/Brave/Edge/Electron and skips Chrome", async () => {
+    const A = `${H}/Library/Application Support`;
+    vol.fromJSON({
+      [`${A}/Dia/User Data/Default/Cache/f`]: "x",
+      [`${A}/Dia/User Data/Profile 1/DawnGraphiteCache/f`]: "x",
+      [`${A}/Arc/User Data/Default/GPUCache/f`]: "x",
+      [`${A}/BraveSoftware/Brave-Browser/Default/Service Worker/CacheStorage/f`]:
+        "x",
+      [`${A}/Microsoft Edge/Default/Code Cache/f`]: "x",
+      [`${A}/SomeElectron/Default/Cache/f`]: "x",
+      [`${A}/SomeElectron/Cache/f`]: "x",
+      [`${A}/Google/Chrome/Default/Cache/f`]: "x",
+      [`${A}/NotAProfile/Backup/Cache/f`]: "x",
+    });
+    const cats = await discover();
+    const paths = cats.flatMap((c) => c.paths);
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        `${A}/Dia/User Data/Default/Cache`,
+        `${A}/Dia/User Data/Profile 1/DawnGraphiteCache`,
+        `${A}/Arc/User Data/Default/GPUCache`,
+        `${A}/BraveSoftware/Brave-Browser/Default/Service Worker/CacheStorage`,
+        `${A}/Microsoft Edge/Default/Code Cache`,
+        `${A}/SomeElectron/Default/Cache`,
+        `${A}/SomeElectron/Cache`,
+      ]),
+    );
+    expect(paths.some((p) => p.includes("/Google/"))).toBe(false);
+    expect(paths.some((p) => p.includes("NotAProfile"))).toBe(false);
+    const byPath = (p: string) => cats.find((c) => c.paths.includes(p));
+    // Browsers fail closed: no process check runs in scans.
+    expect(byPath(`${A}/Dia/User Data/Default/Cache`)?.safety).toBe("caution");
+    const electron = byPath(`${A}/SomeElectron/Default/Cache`);
+    expect(electron?.safety).toBe("probably-safe");
+    expect(electron?.matched).toBe(true);
+    expect(byPath(`${A}/SomeElectron/Default/Cache`)?.appKey).toBe(
+      "someelectron",
+    );
+  });
+
+  it("offers only DiagnosticReports files older than 14 days, file by file", async () => {
+    const D = `${H}/Library/Logs/DiagnosticReports`;
+    vol.fromJSON({
+      [`${D}/old.ips`]: "oldoldold",
+      [`${D}/new.ips`]: "new",
+      [`${D}/Retired/x.ips`]: "x",
+    });
+    const day = 24 * 60 * 60;
+    const now = Date.now() / 1000;
+    vol.utimesSync(`${D}/old.ips`, now - 30 * day, now - 30 * day);
+    vol.utimesSync(`${D}/new.ips`, now - 2 * day, now - 2 * day);
+    const cats = (await discover()).filter((c) => c.id.includes("diagnostic"));
+    expect(cats).toHaveLength(1);
+    expect(cats[0].paths).toEqual([`${D}/old.ips`]);
+    expect(cats[0].size).toBe(9);
+    expect(cats[0].safety).toBe("probably-safe");
+    expect(cats[0].matched).toBe(true);
+  });
+
+  it("offers nothing when no DiagnosticReports file is old enough", async () => {
+    const D = `${H}/Library/Logs/DiagnosticReports`;
+    vol.fromJSON({ [`${D}/new.ips`]: "new" });
+    expect((await discover()).some((c) => c.id.includes("diagnostic"))).toBe(
+      false,
+    );
+  });
+
+  it("exclude matches whole app names only: dia drops Dia, keeps media-tool and Arcadia", async () => {
+    const A = `${H}/Library/Application Support`;
+    vol.fromJSON({
+      [`${A}/Dia/Cache/f`]: "x",
+      [`${A}/media-tool/Cache/f`]: "x",
+      [`${A}/Arcadia/Cache/f`]: "x",
+    });
+    const spy = vi.spyOn(config, "get").mockReturnValue({
+      toolSettings: { "app-caches": { exclude: ["dia"] } },
+    } as unknown as ReturnType<typeof config.get>);
+    try {
+      const keys = (await discover()).map((c) => c.appKey);
+      expect(keys).not.toContain("dia");
+      expect(keys).toContain("media-tool");
+      expect(keys).toContain("arcadia");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

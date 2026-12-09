@@ -105,24 +105,7 @@ export class XcodeCleaner implements CleanerModule {
         category: "Provisioning",
       },
 
-      // Swift package manager cache (if using SPM)
-      {
-        path: path.join(libraryDir, "Caches", "org.swift.swiftpm"),
-        description: "Swift Package Manager cache",
-        category: "Package Manager",
-      },
-      {
-        path: path.join(libraryDir, "org.swift.swiftpm"),
-        description: "Swift Package Manager data",
-        category: "Package Manager",
-      },
-
-      // CocoaPods cache (if using CocoaPods)
-      {
-        path: path.join(libraryDir, "Caches", "CocoaPods"),
-        description: "CocoaPods cache files",
-        category: "Package Manager",
-      },
+      // SwiftPM and CocoaPods caches belong to the swiftpm / cocoapods cleaners.
 
       // Instruments and profiling
       {
