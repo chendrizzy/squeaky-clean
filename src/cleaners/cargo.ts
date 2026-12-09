@@ -12,6 +12,7 @@ import { getDirectorySize, pathExists, safeRmrf } from "../utils/fs";
 import { computeVolumeBreakdown } from "../utils/volumes";
 import { printVerbose } from "../utils/cli";
 import { commandExists } from "../utils/which";
+import { isUnderProjectArtifactRoots } from "./projectArtifacts";
 import { minimatch } from "minimatch";
 
 class CargoCleaner implements CleanerModule {
@@ -42,16 +43,18 @@ class CargoCleaner implements CleanerModule {
     ];
 
     const targetPath = path.join(process.cwd(), "target");
-    categories.push({
-      id: "target",
-      name: "Workspace targets",
-      description: "Project build artifacts (opt-in)",
-      paths: [targetPath],
-      priority: "important",
-      useCase: "development",
-      isProjectSpecific: true,
-      projectPath: process.cwd(),
-    });
+    // project-artifacts owns target/ under its configured roots.
+    if (!isUnderProjectArtifactRoots(targetPath))
+      categories.push({
+        id: "target",
+        name: "Workspace targets",
+        description: "Project build artifacts (opt-in)",
+        paths: [targetPath],
+        priority: "important",
+        useCase: "development",
+        isProjectSpecific: true,
+        projectPath: process.cwd(),
+      });
 
     const existing: CacheCategory[] = [];
     for (const category of categories) {

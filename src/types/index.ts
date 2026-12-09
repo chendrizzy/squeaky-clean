@@ -159,6 +159,9 @@ export interface ToolGranularSettings {
   // sizing and tier logic. Orthogonal to the manual-consent gate: excluding an
   // app removes it entirely; it does not relax protection on anything kept.
   exclude?: string[];
+  // project-artifacts only: folders scanned for build output. Empty or unset
+  // means the cleaner offers nothing.
+  roots?: string[];
 }
 
 export interface UserConfig {
@@ -228,6 +231,9 @@ export interface UserConfig {
     // System temp cleaner. Optional for the same reason; default config
     // enables it. Active-task-aware, so default-on stays safe.
     tmp?: boolean;
+    // Build output under configured project roots; offers nothing until
+    // toolSettings["project-artifacts"].roots is set.
+    "project-artifacts"?: boolean;
   };
 
   // Granular tool settings (new)

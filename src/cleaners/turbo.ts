@@ -11,6 +11,7 @@ import { pathExists, getDirectorySize, safeRmrf } from "../utils/fs";
 import execa from "execa";
 import { printVerbose, symbols } from "../utils/cli";
 import { commandExists } from "../utils/which";
+import { isUnderProjectArtifactRoots } from "./projectArtifacts";
 
 export class TurboCleaner implements CleanerModule {
   name = "turbo";
@@ -78,7 +79,13 @@ export class TurboCleaner implements CleanerModule {
             searchDir,
             3,
           );
-          caches.push(...projectCaches);
+          // project-artifacts owns .turbo/.next/node_modules under its roots.
+          caches.push(
+            ...projectCaches.filter(
+              (c) =>
+                path.basename(c) === "dist" || !isUnderProjectArtifactRoots(c),
+            ),
+          );
         } catch (error) {
           printVerbose(`Error searching ${searchDir}: ${error}`);
         }
