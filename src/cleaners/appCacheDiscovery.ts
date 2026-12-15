@@ -437,7 +437,7 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
 
     // Chromium-family profile caches: <app>/<Default|Profile N>/<kind>, with
     // the profile dirs optionally under "User Data" (Arc, Dia) or
-    // "BraveSoftware/Brave-Browser" (Brave). Google (Chrome) is skipped:
+    // "BraveSoftware/Brave-Browser" (Brave; app dir is BraveSoftware). Google (Chrome) is skipped:
     // chrome.ts owns it.
     const addProfileChildren = async (
       root: string,
@@ -446,11 +446,7 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
     ): Promise<void> => {
       for (const app of await listSubdirs(root, true)) {
         if (["caches", "google"].includes(app.toLowerCase())) continue;
-        for (const nested of [
-          [],
-          ["User Data"],
-          ["BraveSoftware", "Brave-Browser"],
-        ]) {
+        for (const nested of [[], ["User Data"], ["Brave-Browser"]]) {
           const base = path.join(root, app, ...nested);
           for (const profile of await listSubdirs(base, true)) {
             if (!/^(Default|Profile \d+)$/.test(profile)) continue;

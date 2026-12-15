@@ -3,6 +3,7 @@ import { vol } from "memfs";
 import * as os from "os";
 import { AppCacheDiscoveryCleaner } from "../../cleaners/appCacheDiscovery";
 import { getCachedDirectorySize } from "../../utils/fs";
+import { config } from "../../config";
 
 // Keep the real fs helpers (memfs-backed via global setup) but stub sizing
 // so tests never shell out to `du`.
