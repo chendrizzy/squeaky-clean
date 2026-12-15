@@ -103,7 +103,7 @@
     "filesize": "^10.1.6",
     "fs-extra": "^11.3.2",
     "inquirer": "^8.2.7",
-    "minimatch": "^10.1.1",
+    "minimatch": "^11.0.13",
     "ora": "^5.4.1",
     "picocolors": "^1.1.1",
     "play-sound": "^1.1.6",
