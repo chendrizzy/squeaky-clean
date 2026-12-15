@@ -77,6 +77,8 @@ const INTERNAL_PREFILL_GIB = 15;
 export interface WatchCmdDeps {
   platform: NodeJS.Platform;
   now(): number;
+  /** seconds since boot; the check holds notices for a grace period after boot */
+  uptimeSec(): number;
   paths: WatchPaths;
   volumes: VolumeDeps;
   /** whole user config, strict (throws when corrupt) */
@@ -100,6 +102,7 @@ function resolveDeps(over: Partial<WatchCmdDeps>): WatchCmdDeps {
   const d: WatchCmdDeps = {
     platform: process.platform,
     now: Date.now,
+    uptimeSec: os.uptime,
     paths: watchPaths(),
     volumes: defaultVolumeDeps,
     loadConfig: () => config.loadStrict(),
@@ -108,6 +111,7 @@ function resolveDeps(over: Partial<WatchCmdDeps>): WatchCmdDeps {
       ...defaultCheckDeps(),
       platform: d.platform,
       now: d.now,
+      uptimeSec: d.uptimeSec,
       paths: d.paths,
       volumes: d.volumes,
       loadConfig: d.loadConfig,

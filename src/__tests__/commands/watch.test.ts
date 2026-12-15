@@ -63,6 +63,7 @@ function deps(over: Partial<WatchCmdDeps> = {}) {
   const d: Partial<WatchCmdDeps> = {
     platform: "darwin",
     now: () => NOW,
+    uptimeSec: () => 3600,
     paths,
     volumes: world().deps,
     loadConfig: () => ({}) as UserConfig,
