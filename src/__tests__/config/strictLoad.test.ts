@@ -10,6 +10,24 @@ const cfgPath = () => new ConfigManager().getConfigPath();
 describe("ConfigManager strict load and atomic save", () => {
   beforeEach(() => vol.reset());
 
+  it("loadStrict and loadStrictAsync read the --config file, not the default path", async () => {
+    const p = cfgPath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, '{"diskWatch": {"enabled": false}}');
+    fs.mkdirSync("/tmp/cfg", { recursive: true });
+    fs.writeFileSync(
+      "/tmp/cfg/custom.json",
+      '{"diskWatch": {"enabled": true}}',
+    );
+    const m = new ConfigManager();
+    m.loadCustomConfig("/tmp/cfg/custom.json");
+    expect(m.loadStrict().diskWatch?.enabled).toBe(true);
+    expect((await m.loadStrictAsync()).diskWatch?.enabled).toBe(true);
+    expect(m.get().diskWatch?.enabled).toBe(true);
+    fs.writeFileSync("/tmp/cfg/custom.json", "{ not json");
+    expect(() => m.loadStrict()).toThrow(/custom\.json.*corrupt/);
+  });
+
   it("loadStrict returns defaults when no file exists", () => {
     expect(new ConfigManager().loadStrict().tools.npm).toBe(
       defaultConfig.tools.npm,
