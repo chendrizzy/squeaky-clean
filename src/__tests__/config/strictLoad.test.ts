@@ -25,6 +25,45 @@ describe("ConfigManager strict load and atomic save", () => {
     expect(() => m.loadStrict()).toThrow(/corrupt/);
   });
 
+  it("loadStrictAsync: defaults when absent, merged when valid, refuses corrupt", async () => {
+    const p = cfgPath();
+    expect((await new ConfigManager().loadStrictAsync()).tools.npm).toBe(
+      defaultConfig.tools.npm,
+    );
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, '{"diskWatch": {"enabled": true}}');
+    expect(
+      (await new ConfigManager().loadStrictAsync()).diskWatch?.enabled,
+    ).toBe(true);
+    fs.writeFileSync(p, "{ not json");
+    await expect(new ConfigManager().loadStrictAsync()).rejects.toThrow(
+      /corrupt/,
+    );
+  });
+
+  it("loadStrict refuses a corrupt config that carries a diskWatch block", () => {
+    const p = cfgPath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, '{"diskWatch": {"enabled": true, "volumes": [');
+    expect(() => new ConfigManager().loadStrict()).toThrow(/corrupt/);
+  });
+
+  it("set() replaces diskWatch.volumes whole and keeps quietHours null", () => {
+    const m = new ConfigManager();
+    const v = (id: string) => ({ id, level: 1 as const, excludeCleaners: [] });
+    const dw = {
+      enabled: true,
+      notify: "banner" as const,
+      quietHours: null,
+      defaults: { renotifyHours: 24, rearmMarginPct: 10 },
+    };
+    m.set({ diskWatch: { ...dw, volumes: [v("A"), v("B")] } });
+    m.set({ diskWatch: { ...dw, volumes: [v("C")] } });
+    const saved = new ConfigManager().loadStrict().diskWatch;
+    expect(saved?.volumes.map((x) => x.id)).toEqual(["C"]);
+    expect(saved?.quietHours).toBeNull();
+  });
+
   it("loadStrict refuses a non-object config", () => {
     const p = cfgPath();
     fs.mkdirSync(path.dirname(p), { recursive: true });

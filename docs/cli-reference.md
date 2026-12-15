@@ -70,6 +70,7 @@ The CLI is the canonical terminal surface for the shared Squeaky Clean engine. T
 - [`interactive`](#squeaky-interactive) - Interactive cache selection
 - [`update`](#squeaky-update) - Check for and install updates
 - [`ub`](#squeaky-ub) - Thin Universal Binaries on Apple Silicon
+- [`watch`](#squeaky-watch) - Notify when a drive runs low (macOS; never cleans)
 
 ---
 
@@ -604,6 +605,54 @@ Show what would be thinned without making changes.
 
 ##### `-f, --force`
 Skip confirmation prompts when thinning.
+
+### `squeaky watch`
+
+Watch free space on each chosen drive and post a notification when one is under its minimum. macOS only: on other platforms every subcommand prints "squeaky watch is macOS-only for now" and exits 1. **It never cleans:** the only scan is a dry run, run in the foreground, that measures how much could be cleared.
+
+The LaunchAgent `com.squeaky-clean.watch` runs `squeaky watch check --background` every 5 minutes and when a drive mounts. A background tick only reads free space (no scan, no network update check). A drive is low when free space is under its minimum, and ok again only when it is 10 % above it. A low drive gets one banner, then at most one more every 24 hours; banners due in quiet hours (default 23:00-08:00) are sent after them, and none in the first 10 minutes after boot. Drives in one APFS container share one free figure and one banner, using the strictest minimum.
+
+The global `--json` works with `status`, `check` and `doctor`.
+
+```bash
+squeaky watch setup   [--drive <uuid|name>=<GiB>]... [--level 0|1] [--notify banner|off]
+                      [--quiet-hours 23:00-08:00|none] [--exclude <drive>:<cleaner>]...
+                      [--yes] [--no-install] [--print-plist]
+squeaky watch status
+squeaky watch check   [--background] [--dry-run]
+squeaky watch install [--print-plist]
+squeaky watch uninstall [--purge]
+squeaky watch doctor
+squeaky watch pause   [--for 1h|8h|1d|7d]
+squeaky watch resume
+```
+
+#### `setup`
+Lists the mounted drives (and configured drives that are offline), asks for each drive's minimum free space in GiB, sends a test notification and asks "Did you see it?" (trying `terminal-notifier`, then `osascript`), shows which drives would alert now, then saves `diskWatch` in the config and installs the agent. The minimum is the `df` figure, lower than Finder's "available" (which counts purgeable space). Pre-filled minimums: 15 GiB for the internal drive, 50 GiB for a drive named CHENDRIX, 100 GiB for one named BOLT, and 5 % of the size (between 10 and 50 GiB) for any other drive.
+
+- `--drive <uuid|name>=<GiB>` - minimum for one drive (repeatable).
+- `--level 0|1` - 0 watches without notifying; 1 notifies (default).
+- `--notify banner|off` - `off` records state but posts nothing.
+- `--quiet-hours HH:MM-HH:MM|none` - hold banners in this window.
+- `--exclude <drive>:<cleaner>` - leave a cleaner out of that drive's estimate (repeatable). Cleaners: `app-caches`, `tmp`, `go-build`, `node-gyp`, `jetbrains`, `project-artifacts`, `agent-scratch`.
+- `--yes` - no prompts: watch every detected drive with the pre-filled or `--drive` minimums. It never picks a notifier for you; run `setup` without `--yes` once to choose one.
+- `--no-install` - save the config only.
+- `--print-plist` - print the LaunchAgent plist.
+
+#### `status`
+One row per watched drive: name, short id, mounted or offline, free, minimum, ok/low, level, the estimate and its age, last and next allowed notification. The header shows whether the agent is loaded (or broken, with its last exit code), any pause, whether a clean is running, the notifier and the watch home. A low drive whose estimate is older than 24 hours is measured again (a dry run). `status` never posts a notification.
+
+#### `check`
+Checks every watched drive now, posts any notification that is due and measures low drives whose estimate is older than 24 hours. `--background` is the agent's tick (no scan). `--dry-run` prints the decision and writes and posts nothing.
+
+#### `install` / `uninstall`
+`install` writes `~/Library/LaunchAgents/com.squeaky-clean.watch.plist` and loads it with `launchctl bootstrap`. It needs a logged-in desktop session (not SSH), and node and squeaky-clean on the internal drive (the Homebrew `opt` paths survive `brew upgrade`). `uninstall` unloads and removes the plist and sets `diskWatch.enabled` to false; config and history are kept. `--purge` also removes the watch home. **Run `squeaky watch uninstall` before `brew uninstall squeaky-clean`.**
+
+#### `doctor`
+Read-only checks: config, plist and `plutil -lint`, agent loaded and its last exit code, node and cli.js present and on the internal drive, Homebrew version, watch home (`~/Library/Application Support/squeaky-clean-watch`, mode 700), log folder (`~/Library/Logs/squeaky-clean`), the saved notifier and log sizes. Exits 1 when a check fails.
+
+#### `pause` / `resume`
+`pause` stops notifications until `resume`, or for `--for` (`1h`, `8h`, `1d`, `7d`, or any `<n>h` / `<n>d`). Setting `SQUEAKY_WATCH_OFF=1` in the agent's environment also stops it.
 
 ---
 

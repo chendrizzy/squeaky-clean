@@ -201,6 +201,7 @@ squeaky clean --config my-config.json --dry-run
 | `auto` | Recommend and clean caches using smart heuristics | - |
 | `update` | Check for and install updates | - |
 | `interactive` | Start interactive configuration wizard | `i` |
+| `watch` | Notify when a drive runs low on free space (macOS; never cleans) | - |
 
 ### Command Options
 
@@ -321,6 +322,22 @@ Heads-up: the full-system scan is heavier than the dev-only scan (tens of second
 squeaky clean --all --exclude app-caches   # skip for one run
 squeaky config --disable app-caches        # disable persistently
 ```
+
+### 🔔 Low-Space Notifications (`squeaky watch`, macOS)
+
+`squeaky watch` installs a small LaunchAgent (`com.squeaky-clean.watch`) that checks free space on each chosen drive every 5 minutes and when a drive mounts. When a drive is under its minimum it posts one notification, at most once per drive per day and not during quiet hours (23:00-08:00 by default). The notification shows how much the last `squeaky watch check` dry run said could be cleared. **It only notifies: it never cleans or deletes anything.**
+
+```bash
+squeaky watch setup                     # choose drives and minimums, test the banner, install
+squeaky watch setup --yes --drive "Macintosh HD=15" --drive BOLT=100   # no prompts
+squeaky watch status                    # free vs minimum, estimate and its age, agent health
+squeaky watch check                     # check now and measure what can be cleared (dry run)
+squeaky watch pause --for 8h            # or: squeaky watch resume
+squeaky watch doctor                    # read-only health check
+squeaky watch uninstall                 # remove the agent; keeps config and history
+```
+
+The agent runs the Homebrew paths (`/opt/homebrew/opt/node`, `/opt/homebrew/opt/squeaky-clean`), so install squeaky-clean with Homebrew first; `install` refuses a copy on an external drive or under a version manager. **Run `squeaky watch uninstall` before `brew uninstall squeaky-clean`**, or the agent is left pointing at a missing file (`watch doctor` reports it). On Linux and Windows the `watch` commands print "unsupported".
 
 ## 🛠️ Supported Tools
 

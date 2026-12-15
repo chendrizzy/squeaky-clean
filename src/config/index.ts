@@ -164,9 +164,28 @@ class ConfigManager {
    */
   loadStrict(): UserConfig {
     if (!fs.existsSync(this.configPath)) return { ...defaultConfig };
+    return this.parseStrict(() => fs.readFileSync(this.configPath, "utf-8"));
+  }
+
+  /** Same as loadStrict with async fs only, so a slow volume cannot block the event loop (the watch tick's deadline timer). */
+  async loadStrictAsync(): Promise<UserConfig> {
+    let text: string;
+    try {
+      text = await fs.promises.readFile(this.configPath, "utf-8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT")
+        return { ...defaultConfig };
+      return this.parseStrict(() => {
+        throw e;
+      });
+    }
+    return this.parseStrict(() => text);
+  }
+
+  private parseStrict(read: () => string): UserConfig {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(fs.readFileSync(this.configPath, "utf-8"));
+      parsed = JSON.parse(read());
     } catch (e) {
       throw new Error(
         `Config ${this.configPath} is unreadable or corrupt; refusing to use defaults (${(e as Error).message})`,

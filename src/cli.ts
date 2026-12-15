@@ -18,6 +18,7 @@ import {
   showBootPristine,
 } from "./utils/cli";
 import { SAFETY_TIER_ORDER, SAFETY_TIER_INFO } from "./safety";
+import { isWatchInvocation } from "./watch/argv";
 
 // One line per safety tier: colored label + summary. Shown in --help output
 // so users can understand what each tier means before cleaning.
@@ -534,6 +535,135 @@ ub.command("prune [app]")
     }
   });
 
+// Disk watch - per-drive minimum free space, notify only. Like `ub`, no positional options:
+// subcommands read the global --json through optsWithGlobals and never redeclare it.
+const watch = program
+  .command("watch")
+  .description(
+    "watch free space on each drive and notify when one is low (macOS; never cleans)",
+  );
+
+type WatchRun = (cmd: Command) => Promise<number>;
+function watchAction(what: string, fn: WatchRun) {
+  return async (...args: unknown[]) => {
+    const cmd = args[args.length - 1] as Command;
+    try {
+      process.exitCode = await fn(cmd);
+    } catch (error) {
+      printError(
+        `Failed to ${what}: ${printable(error instanceof Error ? error.message : String(error))}`,
+      );
+      process.exit(1);
+    }
+  };
+}
+const collect = (v: string, prev: string[] = []) => [...prev, v];
+
+watch
+  .command("setup")
+  .description("choose drives and minimums, test the notification, install")
+  .option(
+    "--drive <drive=GiB>",
+    "minimum free for a drive (uuid or name), repeatable",
+    collect,
+  )
+  .option("--level <0|1>", "0 = watched only, 1 = notify (default 1)")
+  .option("--notify <banner|off>", "how to be told")
+  .option("--quiet-hours <HH:MM-HH:MM|none>", "hold banners in this window")
+  .option(
+    "--exclude <drive:cleaner>",
+    "leave a cleaner out of a drive's estimate, repeatable",
+    collect,
+  )
+  .option("--yes", "take defaults and flags without prompting")
+  .option("--no-install", "save the config only")
+  .option("--print-plist", "print the LaunchAgent plist")
+  .action(
+    watchAction("set up the watch", async (cmd) => {
+      const { watchSetupCommand } = await import("./commands/watch");
+      return watchSetupCommand(cmd.opts());
+    }),
+  );
+
+watch
+  .command("status")
+  .description("drives, minimums, estimates and the agent's health")
+  .action(
+    watchAction("show watch status", async (cmd) => {
+      const { watchStatusCommand } = await import("./commands/watch");
+      return watchStatusCommand(cmd.optsWithGlobals());
+    }),
+  );
+
+watch
+  .command("check")
+  .description("check free space now (launchd runs it with --background)")
+  .option("--background", "the agent's tick: statfs only, never scans")
+  .option("--dry-run", "decide and print; write and notify nothing")
+  .action(
+    watchAction("check drives", async (cmd) => {
+      const { watchCheckCommand } = await import("./commands/watch");
+      const opts = cmd.optsWithGlobals();
+      return watchCheckCommand(
+        opts,
+        opts.background ? { exit: (c) => process.exit(c) } : {},
+      );
+    }),
+  );
+
+watch
+  .command("install")
+  .description("install the LaunchAgent (com.squeaky-clean.watch)")
+  .option("--print-plist", "print the plist instead of installing")
+  .action(
+    watchAction("install the watch agent", async (cmd) => {
+      const { watchInstallCommand } = await import("./commands/watch");
+      return watchInstallCommand(cmd.opts());
+    }),
+  );
+
+watch
+  .command("uninstall")
+  .description("remove the LaunchAgent; keeps config and history")
+  .option("--purge", "also remove the watch home (state, events, pause)")
+  .action(
+    watchAction("uninstall the watch agent", async (cmd) => {
+      const { watchUninstallCommand } = await import("./commands/watch");
+      return watchUninstallCommand(cmd.opts());
+    }),
+  );
+
+watch
+  .command("doctor")
+  .description("read-only health check of the watch")
+  .action(
+    watchAction("run watch doctor", async (cmd) => {
+      const { watchDoctorCommand } = await import("./commands/watch");
+      return watchDoctorCommand(cmd.optsWithGlobals());
+    }),
+  );
+
+watch
+  .command("pause")
+  .description("stop notifications for a while (no --for = until resume)")
+  .option("--for <1h|8h|1d|7d>", "how long")
+  .action(
+    watchAction("pause the watch", async (cmd) => {
+      const { watchPauseCommand } = await import("./commands/watch");
+      return watchPauseCommand(cmd.opts());
+    }),
+  );
+
+watch
+  .command("resume")
+  .description("end a pause")
+  .action(
+    watchAction("resume the watch", async () => {
+      const { watchResumeCommand } = await import("./commands/watch");
+      return watchResumeCommand();
+    }),
+  );
+
 // Interactive command - guided cache cleaning
 program
   .command("interactive")
@@ -603,6 +733,8 @@ Examples:
   $ squeaky auto --safe              # Smart automatic cleaning (safe mode)
   $ squeaky ub --list                # List Universal Binaries (Apple Silicon)
   $ squeaky ub                       # Interactive binary thinning
+  $ squeaky watch setup              # Notify when a drive runs low (macOS)
+  $ squeaky watch status             # Free space, minimums and estimates
   $ squeaky update                   # Check for and install updates
   $ squeaky update --check           # Only check for updates
   $ squeaky update --auto-on          # Re-enable background update checks
@@ -650,8 +782,8 @@ async function runBackgroundUpdateCheck(): Promise<void> {
   // Check if pristine flag is present
   const hasPristineFlag = process.argv.includes("-p");
 
-  // Run background update check (non-blocking)
-  runBackgroundUpdateCheck();
+  // Run background update check (non-blocking); never for `watch`, which launchd runs every 5 min
+  if (!isWatchInvocation(process.argv)) runBackgroundUpdateCheck();
 
   // if no command, pristine then help
   if (
