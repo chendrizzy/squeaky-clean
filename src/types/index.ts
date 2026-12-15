@@ -32,6 +32,8 @@ export interface CacheCategory {
   safety?: SafetyTier;
   /** false when the tier is the classifier's unmatched fallback; unattended plans require true. */
   matched?: boolean;
+  /** Set on moves into a trash folder: the bytes are freed only by a later purge, so plans count them as 0. */
+  held?: true;
   useCase:
     | "development"
     | "testing"
@@ -328,6 +330,8 @@ export interface CleanerModule {
     cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
+    /** When set, only these exact paths may be cleared; a category left with none is skipped. */
+    approvedPaths?: ReadonlySet<string>,
   ) => Promise<ClearResult>;
 }
 
