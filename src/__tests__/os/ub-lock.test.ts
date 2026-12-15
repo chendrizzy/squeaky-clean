@@ -290,6 +290,69 @@ describe.skipIf(!gate)("ub run lock", () => {
     expect(fs.existsSync(lockPath)).toBe(true);
   });
 
+  describe("named locks (queue.lock)", () => {
+    const q = () => path.join(tmp, "queue.lock");
+
+    it("queue.lock and agent.lock in one home are independent", async () => {
+      const agent = await acquireLock(h, { waitMs: 0 });
+      const queue = await acquireLock(
+        { home: tmp },
+        { waitMs: 0, name: "queue.lock" },
+      );
+      expect(agent).not.toBeNull();
+      expect(queue).not.toBeNull();
+      expect(fs.readdirSync(tmp).sort()).toEqual(["agent.lock", "queue.lock"]);
+      expect(
+        await acquireLock(
+          { home: tmp },
+          { waitMs: 100, pollMs: 20, name: "queue.lock" },
+        ),
+      ).toBeNull();
+      expect((await readLock({ home: tmp }, "queue.lock"))!.runId).toBe(
+        queue!.runId,
+      );
+      await queue!.release();
+      expect(fs.readdirSync(tmp)).toEqual(["agent.lock"]);
+      expect((await readLock(h))!.runId).toBe(agent!.runId);
+      await agent!.release();
+    });
+
+    it("a stale queue.lock is taken over through queue.lock.claim, agent.lock untouched", async () => {
+      const stale = JSON.stringify({
+        runId: "x",
+        pid: deadPid(),
+        processStart: "Thu Jan  1 00:00:00 1970",
+      });
+      fs.writeFileSync(q(), stale, { mode: 0o600 });
+      fs.writeFileSync(lockPath, stale, { mode: 0o600 });
+      const seen: string[] = [];
+      const origOpen = fs.promises.open;
+      const spy = vi
+        .spyOn(fs.promises, "open")
+        .mockImplementation((...a: Parameters<typeof fs.promises.open>) => {
+          seen.push(path.basename(String(a[0])));
+          return origOpen(...a);
+        });
+      try {
+        const a = await acquireLock(
+          { home: tmp },
+          { waitMs: 0, pollMs: 20, name: "queue.lock" },
+        );
+        expect(a).not.toBeNull();
+        expect(seen).toContain("queue.lock.claim");
+        expect(seen).not.toContain("agent.lock.claim");
+        expect(fs.readFileSync(lockPath, "utf8")).toBe(stale);
+        expect(fs.readdirSync(tmp).sort()).toEqual([
+          "agent.lock",
+          "queue.lock",
+        ]);
+        await a!.release();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
   it("newRunId is unique and separator-free of '/'", () => {
     const ids = new Set(Array.from({ length: 100 }, newRunId));
     expect(ids.size).toBe(100);

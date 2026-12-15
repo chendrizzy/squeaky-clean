@@ -2,7 +2,10 @@ import * as fs from "fs";
 import * as path from "path";
 import { run } from "./exec";
 import { RUN_ID_RE } from "./journal";
-import type { AgentHome } from "./paths";
+/** Any home dir: an AgentHome or the watch home. */
+export interface LockHome {
+  home: string;
+}
 
 export interface LockHandle {
   runId: string;
@@ -21,8 +24,9 @@ export function newRunId(): string {
   return `${Date.now().toString(36)}-${process.pid}-${counter++}`;
 }
 
-/** The run lock. "agent busy" errors name it so a user can see what is held. */
-export const lockPath = (home: AgentHome) => path.join(home.home, "agent.lock");
+/** The run lock by default ("agent busy" errors name it); `name` picks another lock in the same home (queue.lock). */
+export const lockPath = (home: LockHome, name = "agent.lock") =>
+  path.join(home.home, name);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function parse(raw: string): LockInfo | null {
@@ -48,9 +52,16 @@ export function parse(raw: string): LockInfo | null {
 }
 
 /** null when missing OR empty/unparseable/invalid. */
-export async function readLock(home: AgentHome): Promise<LockInfo | null> {
+export async function readLock(
+  home: LockHome,
+  name?: string,
+): Promise<LockInfo | null> {
+  return readLockAt(lockPath(home, name));
+}
+
+async function readLockAt(p: string): Promise<LockInfo | null> {
   try {
-    return parse(await fs.promises.readFile(lockPath(home), "utf8"));
+    return parse(await fs.promises.readFile(p, "utf8"));
   } catch {
     return null;
   }
@@ -154,11 +165,10 @@ async function writeExcl(p: string, content: string): Promise<number | null> {
 type Attempt = LockHandle | "busy" | "retry";
 
 async function createLock(
-  home: AgentHome,
+  p: string,
   runId: string,
   start: string,
 ): Promise<LockHandle | "exists"> {
-  const p = lockPath(home);
   const ino = await writeExcl(
     p,
     JSON.stringify({ runId, pid: process.pid, processStart: start }),
@@ -168,7 +178,7 @@ async function createLock(
   return {
     runId,
     async release() {
-      const cur = await readLock(home);
+      const cur = await readLockAt(p);
       if (cur && cur.runId === runId) await rmQuiet(p);
     },
   };
@@ -199,15 +209,14 @@ async function moveAside(
 }
 
 async function attempt(
-  home: AgentHome,
+  p: string,
   runId: string,
   start: string,
   pollMs: number,
 ): Promise<Attempt> {
-  const made = await createLock(home, runId, start);
+  const made = await createLock(p, runId, start);
   if (made !== "exists") return made;
 
-  const p = lockPath(home);
   const seen = await settle(p, pollMs);
   if (!seen) return "retry";
   if (!(await dead(seen))) return "busy";
@@ -238,7 +247,7 @@ async function attempt(
     if (!same(now, seen)) return "busy";
     // ...and again across the rename: a lock replaced inside that window is put back, never displaced
     if ((await moveAside(p, seen, stale)) !== "moved") return "retry";
-    const got = await createLock(home, runId, start);
+    const got = await createLock(p, runId, start);
     return got === "exists" ? "retry" : got;
   } finally {
     await rmQuiet(claim);
@@ -247,16 +256,17 @@ async function attempt(
 }
 
 export async function acquireLock(
-  home: AgentHome,
-  opts: { waitMs: number; pollMs?: number },
+  home: LockHome,
+  opts: { waitMs: number; pollMs?: number; name?: string },
 ): Promise<LockHandle | null> {
+  const p = lockPath(home, opts.name);
   const runId = newRunId();
   const start = await processStartOf(process.pid);
   if (!start) throw new Error("cannot determine own process start time");
   const deadline = Date.now() + opts.waitMs;
   const poll = opts.pollMs ?? 250;
   for (let retries = 0; ; ) {
-    const r = await attempt(home, runId, start, poll);
+    const r = await attempt(p, runId, start, poll);
     if (typeof r === "object") return r;
     if (r === "retry" && retries++ < 20) continue;
     if (Date.now() >= deadline) return null;
