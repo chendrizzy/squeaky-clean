@@ -235,6 +235,34 @@ describe("watch setup", () => {
   });
 });
 
+describe("watch install after uninstall", () => {
+  it("re-enables diskWatch, so the reinstalled agent does not skip every tick", async () => {
+    const ld: LaunchdDeps = {
+      launchctl: async (a) => ({
+        code: a[0] === "bootout" ? 3 : 0,
+        stdout: "",
+        stderr: "",
+      }),
+      plutil: async () => ({ code: 0, stdout: "", stderr: "" }),
+      agentsDir: "/la",
+      logsDir: "/logs",
+      uid: 501,
+      sleep: async () => undefined,
+    };
+    const off = () =>
+      ({
+        diskWatch: {
+          enabled: false,
+          notifier: "osascript",
+          volumes: [{ id: "INT", thresholdGiB: 15 }],
+        },
+      }) as unknown as UserConfig;
+    const t = deps({ launchd: () => ld, loadConfig: off });
+    await watchInstallCommand({}, t.d);
+    expect(t.saved).toMatchObject([{ enabled: true }]);
+  });
+});
+
 describe("watch check / status", () => {
   const lowCfg = () =>
     ({
@@ -256,6 +284,18 @@ describe("watch check / status", () => {
     const res = JSON.parse(t.lines.join("\n"));
     expect(res.notices).toMatchObject([{ id: "INT", posted: false }]);
     expect(fs.existsSync("/wh")).toBe(false);
+  });
+
+  it("a background tick ends the process itself once the check returns (a hung statfs keeps libuv alive)", async () => {
+    const w = world();
+    w.find(DATA)!.free = "hang";
+    const exit = vi.fn();
+    const t = deps({ loadConfig: lowCfg, volumes: w.deps, exit });
+    expect(await watchCheckCommand({ background: true }, t.d)).toBe(0);
+    expect(exit).toHaveBeenCalledWith(0);
+    exit.mockClear();
+    await watchCheckCommand({}, t.d);
+    expect(exit).not.toHaveBeenCalled();
   });
 
   it("a background tick never calls the scanner; a foreground check does", async () => {

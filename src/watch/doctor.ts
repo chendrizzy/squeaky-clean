@@ -19,6 +19,8 @@ export interface DoctorDeps {
     unknownExcludes?: string[];
     schedulerEnabled?: boolean;
     notifier?: string;
+    /** notify is "off": a missing notifier is then fine */
+    notifyOff?: boolean;
   }>;
   plistPath: string;
   /** Plist text, or null when not installed. */
@@ -163,7 +165,12 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorCheck[]> {
       there ? "ok" : "fail",
       there ? cfg.notifier : `notifier failing: ${cfg.notifier} not found`,
     );
-  }
+  } else if (!cfg.notifyOff)
+    add(
+      "notifier",
+      "warn",
+      "notify is banner but no notifier is saved, so the agent will never post: run squeaky watch setup interactively",
+    );
 
   for (const [name, p] of [
     ["events.jsonl", d.eventsLog],

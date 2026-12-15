@@ -92,6 +92,8 @@ export interface WatchCmdDeps {
   runtime(): { execPath: string; cliPath: string };
   isInternal(p: string): Promise<boolean>;
   out(line: string): void;
+  /** background tick only: end the process once the check returns (a timed-out statfs keeps libuv alive) */
+  exit?(code: number): void;
 }
 
 function resolveDeps(over: Partial<WatchCmdDeps>): WatchCmdDeps {
@@ -156,7 +158,10 @@ export async function watchCheckCommand(
   const res = await runCheck({ background, dryRun: !!opts.dryRun }, deps);
   if (opts.json) printJson(d, res);
   else if (!background) printCheck(d, res);
-  if (background) return 0;
+  if (background) {
+    d.exit?.(0);
+    return 0;
+  }
   return res.configError ? 1 : 0;
 }
 
@@ -615,6 +620,8 @@ async function doInstall(d: WatchCmdDeps): Promise<number> {
   let ids: string[] = [];
   const parsed = parseDiskWatch(d.loadConfig().diskWatch);
   if (parsed.ok) ids = parsed.config.volumes.map((v) => v.id);
+  // uninstall turns diskWatch off; a reinstall without this would load an agent that skips every tick
+  const reEnable = parsed.ok && !parsed.config.enabled;
   const res = await installAgent(spec, {
     ...ld,
     ensureWatchHome: async () => {
@@ -626,6 +633,11 @@ async function doInstall(d: WatchCmdDeps): Promise<number> {
           );
     },
   });
+  if (parsed.ok && reEnable) {
+    d.saveDiskWatch({ ...parsed.config, enabled: true });
+    d.out("diskWatch.enabled is now true again.");
+  } else if (!parsed.ok)
+    d.out("No valid diskWatch config yet: run squeaky watch setup.");
   await appendEvent(d.paths, {
     at: new Date(d.now()).toISOString(),
     type: "install",
@@ -731,6 +743,7 @@ export async function watchDoctorCommand(
             .filter((c) => !(WATCH_ALLOWLIST as readonly string[]).includes(c)),
           schedulerEnabled: raw.scheduler?.enabled === true,
           notifier: p.config.notify === "off" ? undefined : p.config.notifier,
+          notifyOff: p.config.notify === "off",
         };
       } catch (e) {
         return { ok: false, error: (e as Error).message };

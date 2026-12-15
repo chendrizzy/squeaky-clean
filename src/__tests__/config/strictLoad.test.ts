@@ -25,6 +25,22 @@ describe("ConfigManager strict load and atomic save", () => {
     expect(() => m.loadStrict()).toThrow(/corrupt/);
   });
 
+  it("loadStrictAsync: defaults when absent, merged when valid, refuses corrupt", async () => {
+    const p = cfgPath();
+    expect((await new ConfigManager().loadStrictAsync()).tools.npm).toBe(
+      defaultConfig.tools.npm,
+    );
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, '{"diskWatch": {"enabled": true}}');
+    expect(
+      (await new ConfigManager().loadStrictAsync()).diskWatch?.enabled,
+    ).toBe(true);
+    fs.writeFileSync(p, "{ not json");
+    await expect(new ConfigManager().loadStrictAsync()).rejects.toThrow(
+      /corrupt/,
+    );
+  });
+
   it("loadStrict refuses a corrupt config that carries a diskWatch block", () => {
     const p = cfgPath();
     fs.mkdirSync(path.dirname(p), { recursive: true });

@@ -358,6 +358,16 @@ describe("runCheck", () => {
     );
   });
 
+  it("a stale foreground state overwrite does not repeat the banner (the stamp survives)", async () => {
+    const a = setup();
+    await runCheck(bg, a.deps);
+    expect(a.post).toHaveBeenCalledTimes(1);
+    a.mem.s.state!.drives.INT.lastNotifiedAt = null; // foreground run wrote its old read
+    a.clock.t += 5 * 60_000;
+    await runCheck(bg, a.deps);
+    expect(a.post).toHaveBeenCalledTimes(1);
+  });
+
   it("deadline: a hung statfs still ends with exit 0", async () => {
     const a = setup();
     a.world.find(DATA)!.free = "hang";

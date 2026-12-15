@@ -81,6 +81,15 @@ describe("watch doctor", () => {
       /agent broken: last exit code 78\nCannot find module/,
     );
   });
+  it("banner on with no saved notifier warns; notify off does not", async () => {
+    const r = await runDoctor(deps({ config: async () => ({ ok: true }) }));
+    expect(by(r, "notifier").level).toBe("warn");
+    const off = await runDoctor(
+      deps({ config: async () => ({ ok: true, notifyOff: true }) }),
+    );
+    expect(off.find((c) => c.name === "notifier")).toBeUndefined();
+  });
+
   it("missing cli.js, external drive, missing plist, failing notifier, big log, version drift, scheduler", async () => {
     const r = await runDoctor(
       deps({

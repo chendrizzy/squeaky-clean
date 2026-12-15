@@ -603,7 +603,11 @@ watch
   .action(
     watchAction("check drives", async (cmd) => {
       const { watchCheckCommand } = await import("./commands/watch");
-      return watchCheckCommand(cmd.optsWithGlobals());
+      const opts = cmd.optsWithGlobals();
+      return watchCheckCommand(
+        opts,
+        opts.background ? { exit: (c) => process.exit(c) } : {},
+      );
     }),
   );
 

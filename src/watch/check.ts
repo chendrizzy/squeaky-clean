@@ -77,7 +77,7 @@ export interface CheckDeps {
   platform: NodeJS.Platform;
   paths: WatchPaths;
   /** whole user config, strict (throws when unreadable or corrupt) */
-  loadConfig(): unknown;
+  loadConfig(): unknown | Promise<unknown>;
   volumes: VolumeDeps;
   post(
     n: Notice,
@@ -100,7 +100,7 @@ export function defaultCheckDeps(): CheckDeps {
     env: process.env,
     platform: process.platform,
     paths,
-    loadConfig: () => userConfig.loadStrict(),
+    loadConfig: () => userConfig.loadStrictAsync(),
     volumes: defaultVolumeDeps,
     post: (n, b) => postNotification(n, b),
     store,
@@ -392,7 +392,7 @@ async function tick(mode: CheckMode, deps: CheckDeps): Promise<CheckResult> {
   let raw: unknown = undefined;
   let parsed: ReturnType<typeof parseDiskWatch>;
   try {
-    raw = deps.loadConfig();
+    raw = await deps.loadConfig();
     parsed = parseDiskWatch((raw as { diskWatch?: unknown } | null)?.diskWatch);
   } catch (e) {
     parsed = { ok: false, error: (e as Error).message };
@@ -566,27 +566,31 @@ async function tick(mode: CheckMode, deps: CheckDeps): Promise<CheckResult> {
   return res;
 }
 
-/** Writes the whole state; if that fails, utimes each stamp. Returns the ids whose throttle is saved. */
+/**
+ * Stamps every id, then writes the whole state. The stamp always goes first and always lands: a
+ * foreground run that wrote a stale state can erase lastNotifiedAt, but max(state, stamp) survives.
+ * Returns the ids whose throttle is saved (either way).
+ */
 async function saveThrottle(
   deps: CheckDeps,
   state: WatchState,
   ids: string[],
   now: number,
 ): Promise<Set<string>> {
+  const stamped = new Set<string>();
+  for (const id of ids) {
+    try {
+      await deps.store.touchStamp(deps.paths, id, now);
+      stamped.add(id);
+    } catch {
+      /* the state write below may still save it */
+    }
+  }
   try {
     await deps.store.writeStateAtomic(deps.paths, state);
     return new Set(ids);
   } catch {
-    const ok = new Set<string>();
-    for (const id of ids) {
-      try {
-        await deps.store.touchStamp(deps.paths, id, now);
-        ok.add(id);
-      } catch {
-        /* neither saved: no banner for this one */
-      }
-    }
-    return ok;
+    return stamped; // neither saved: no banner for this one
   }
 }
 

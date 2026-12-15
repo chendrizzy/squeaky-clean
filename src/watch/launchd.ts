@@ -342,20 +342,24 @@ export async function installAgent(
     await deps.sleep(1000);
     boot = await launchctl(["bootstrap", `gui/${uid}`, final]);
   }
-  if (boot.code !== 0) {
-    throw new WatchInstallError(
-      `launchctl bootstrap failed (${boot.code}): ${boot.stderr.trim()}`,
-    );
-  }
-
-  // 6. verify
-  if ((await launchctl(["print", tgt])).code !== 0) {
+  const disabledHint = async () => {
     const d = await launchctl(["print-disabled", `gui/${uid}`]);
     if (d.code === 0 && labelDisabled(d.stdout, spec.label)) {
       throw new WatchInstallError(
         `${spec.label} is disabled: re-enable it in System Settings > General > Login Items & Extensions, then run "squeaky watch install" again`,
       );
     }
+  };
+  if (boot.code !== 0) {
+    await disabledHint();
+    throw new WatchInstallError(
+      `launchctl bootstrap failed (${boot.code}): ${boot.stderr.trim()}; the plist is left in place at ${final} but not loaded`,
+    );
+  }
+
+  // 6. verify
+  if ((await launchctl(["print", tgt])).code !== 0) {
+    await disabledHint();
     throw new WatchInstallError(`${spec.label} did not load after bootstrap`);
   }
   return { status: "installed", plist: final };

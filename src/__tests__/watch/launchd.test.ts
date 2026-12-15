@@ -202,6 +202,25 @@ describe("installAgent", () => {
     await expect(installAgent(spec(), h.deps)).rejects.toThrow(/Login Items/);
   });
 
+  it("disabled label: a failing bootstrap (EIO) still prints the Login Items hint", async () => {
+    const h = harness((a) => {
+      if (a[0] === "bootstrap") return { code: 5, stdout: "", stderr: "EIO" };
+      if (a[0] === "print" && a[1].includes(WATCH_LABEL))
+        return { code: 113, stdout: "", stderr: "" };
+      if (a[0] === "print-disabled")
+        return { code: 0, stdout: `"${WATCH_LABEL}" => disabled`, stderr: "" };
+      return ok;
+    });
+    await expect(installAgent(spec(), h.deps)).rejects.toThrow(/Login Items/);
+  });
+
+  it("a failing bootstrap on an enabled label says the plist is left in place", async () => {
+    const h = harness((a) =>
+      a[0] === "bootstrap" ? { code: 5, stdout: "", stderr: "EIO" } : ok,
+    );
+    await expect(installAgent(spec(), h.deps)).rejects.toThrow(/left in place/);
+  });
+
   it("calls ensureWatchHome", async () => {
     let called = false;
     const h = harness();
