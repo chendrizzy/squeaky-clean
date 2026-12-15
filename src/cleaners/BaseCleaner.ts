@@ -203,6 +203,7 @@ export abstract class BaseCleaner implements CleanerModule {
     _cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
+    approvedPaths?: ReadonlySet<string>,
   ): Promise<ClearResult> {
     const categories = await this.getCacheCategories();
     const selectedCategories = categories.filter((c) => {
@@ -227,10 +228,11 @@ export abstract class BaseCleaner implements CleanerModule {
 
     for (const category of selectedCategories) {
       // Filter out protected paths from this category
+      // Then, when the caller approved exact paths, keep only those.
       const allowedPaths = this.filterProtectedPaths(
         category.paths,
         protectedPaths,
-      );
+      ).filter((p) => !approvedPaths || approvedPaths.has(p));
 
       if (allowedPaths.length > 0) {
         totalSizeBefore += category.size || 0;
@@ -240,7 +242,7 @@ export abstract class BaseCleaner implements CleanerModule {
         volumeEntries.push({ paths: allowedPaths, size: category.size || 0 });
       } else if (category.paths.length > 0) {
         printVerbose(
-          `Skipping category ${category.id} - all paths are protected`,
+          `Skipping category ${category.id} - no path is unprotected and approved`,
         );
       }
     }

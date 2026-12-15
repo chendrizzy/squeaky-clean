@@ -280,6 +280,7 @@ export class AgentScratchCleaner extends BaseCleaner {
         ageInDays: Math.floor((now - r.newest) / DAY_MS),
         priority: "normal",
         safety: "manual",
+        held: true,
         matched: true,
         useCase: "experimental",
       });
@@ -418,6 +419,7 @@ export class AgentScratchCleaner extends BaseCleaner {
     cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
+    approvedPaths?: ReadonlySet<string>,
   ): Promise<ClearResult> {
     this.held = this.notCleared = 0;
     this.freedByVolume = {};
@@ -427,6 +429,7 @@ export class AgentScratchCleaner extends BaseCleaner {
       cacheInfo,
       protectedPaths,
       allowManualIds,
+      approvedPaths,
     );
     return this.account(r, dryRun);
   }

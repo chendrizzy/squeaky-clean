@@ -1,4 +1,6 @@
 import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import { describe, expect, it } from "vitest";
 import { race, TIMED_OUT } from "../../watch/estimate";
 import { watchPaths } from "../../watch/home";
@@ -54,6 +56,30 @@ describe("RecordingCleaner", () => {
     await expect(c.clearByCategory(["x"], false)).rejects.toThrow(
       /outside the test root/,
     );
+  });
+
+  it("throws for a symlink inside its root that points outside; target intact", async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "squeaky-out-"));
+    fs.writeFileSync(path.join(outside, "keep"), "x");
+    const link = t.current.path("link");
+    fs.symlinkSync(outside, link);
+    const viaParent = t.current.path("linkdir");
+    fs.symlinkSync(outside, viaParent);
+    try {
+      for (const p of [link, path.join(viaParent, "keep")]) {
+        const c = new RecordingCleaner(
+          "tmp",
+          [fakeCategory({ id: "x", paths: [p] })],
+          t.current.root,
+        );
+        await expect(c.clearByCategory(["x"], false)).rejects.toThrow(
+          /outside the test root/,
+        );
+      }
+      expect(fs.readFileSync(path.join(outside, "keep"), "utf8")).toBe("x");
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("without a root records only; clear() throws; onScan sees each scan", async () => {

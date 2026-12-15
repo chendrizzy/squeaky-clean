@@ -448,6 +448,7 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
     cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
+    approvedPaths?: ReadonlySet<string>,
   ): Promise<ClearResult> {
     return this.batch(dryRun, () =>
       super.clearByCategory(
@@ -456,6 +457,7 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
         cacheInfo,
         protectedPaths,
         allowManualIds,
+        approvedPaths,
       ),
     );
   }

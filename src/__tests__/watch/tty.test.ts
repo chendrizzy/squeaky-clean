@@ -8,16 +8,26 @@ import {
   TtyUnavailableError,
 } from "../../watch/tty";
 
-/** Fake `ps`: pid → "ppid comm" line; missing pid → non-zero exit. */
-function fakePs(table: Record<number, string>) {
+/**
+ * Fake `ps`: pid → "ppid comm" line; missing pid → non-zero exit.
+ * `args=` returns `argv[pid]`, else the comm.
+ */
+function fakePs(
+  table: Record<number, string>,
+  argv: Record<number, string> = {},
+) {
   const calls: number[] = [];
   const run = async (_cmd: string, args: string[]) => {
     const pid = Number(args[args.length - 1]);
-    calls.push(pid);
     const line = table[pid];
-    return line === undefined
-      ? { stdout: "", stderr: "no such process", code: 1 }
-      : { stdout: ` ${line}\n`, stderr: "", code: 0 };
+    if (line === undefined)
+      return { stdout: "", stderr: "no such process", code: 1 };
+    if (args[1] === "args=") {
+      const a = argv[pid] ?? line.replace(/^\d+\s+/, "");
+      return { stdout: `${a}\n`, stderr: "", code: 0 };
+    }
+    calls.push(pid);
+    return { stdout: ` ${line}\n`, stderr: "", code: 0 };
   };
   return { run, calls };
 }
@@ -33,17 +43,56 @@ describe("checkAncestry", () => {
     expect(await checkAncestry({ startPid: 50, run })).toEqual({ ok: true });
   });
 
+  it("allows a comm path with spaces", async () => {
+    const { run } = fakePs({
+      50: "40 -zsh",
+      40: "1 /Applications/Visual Studio Code.app/Contents/MacOS/Electron",
+    });
+    expect(await checkAncestry({ startPid: 50, run })).toEqual({ ok: true });
+  });
+
   it.each([
     ["script", "/usr/bin/script"],
     ["expect", "expect"],
     ["unbuffer", "/opt/homebrew/bin/unbuffer"],
     ["python3.12", "/usr/bin/python3.12"],
     ["claude", "/Users/x/.local/bin/claude"],
-    ["codex", "codex-cli"],
-  ])("refuses an ancestor %s", async (_label, comm) => {
+    [
+      "/Users/x/.local/share/claude/versions/2.1.0",
+      "/Users/x/.local/share/claude/versions/2.1.0",
+    ],
+    ["codex-cli", "codex-cli"],
+  ])("refuses an ancestor %s", async (name, comm) => {
     const { run } = fakePs({ 50: "40 node", 40: `30 ${comm}`, 30: "1 -zsh" });
-    const r = await checkAncestry({ startPid: 50, run });
-    expect(r.ok).toBe(false);
+    expect(await checkAncestry({ startPid: 50, run })).toEqual({
+      ok: false,
+      name,
+    });
+  });
+
+  it.each([
+    [
+      "claude-code",
+      "node /usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js",
+    ],
+    ["codex", "node /opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js"],
+  ])("refuses a node-hosted %s by its script path", async (_l, args) => {
+    const { run } = fakePs(
+      { 50: "40 node", 40: "30 node", 30: "1 -zsh" },
+      { 40: args },
+    );
+    expect(await checkAncestry({ startPid: 50, run })).toEqual({
+      ok: false,
+      name: args.split(" ")[1],
+    });
+  });
+
+  it("refuses when ps args fails", async () => {
+    const run = async (_cmd: string, args: string[]) =>
+      args[1] === "args="
+        ? { stdout: "", stderr: "", code: 1 }
+        : { stdout: "1 node\n", stderr: "", code: 0 };
+    expect((await checkAncestry({ startPid: 50, run })).ok).toBe(false);
   });
 
   it("refuses when ps fails", async () => {
@@ -58,9 +107,12 @@ describe("checkAncestry", () => {
     expect((await checkAncestry({ startPid: 50, run })).ok).toBe(false);
   });
 
-  it("stops after 64 steps on a cycle", async () => {
+  it("refuses (fails closed) after 64 steps on a cycle", async () => {
     const { run, calls } = fakePs({ 50: "50 zsh" });
-    expect(await checkAncestry({ startPid: 50, run })).toEqual({ ok: true });
+    expect(await checkAncestry({ startPid: 50, run })).toEqual({
+      ok: false,
+      name: "an unknown process (ancestry too deep)",
+    });
     expect(calls.length).toBe(64);
   });
 
@@ -77,6 +129,19 @@ describe("openTty", () => {
       throw Object.assign(new Error("ENXIO"), { code: "ENXIO" });
     };
     expect(() => openTty({ openSync })).toThrow(TtyUnavailableError);
+  });
+
+  it("closes the first fd when the second open fails", () => {
+    let n = 0;
+    const closed: number[] = [];
+    const openSync = () => {
+      if (n++ === 0) return 7;
+      throw new Error("EMFILE");
+    };
+    expect(() =>
+      openTty({ openSync, closeSync: (fd) => closed.push(fd) }),
+    ).toThrow(TtyUnavailableError);
+    expect(closed).toEqual([7]);
   });
 });
 

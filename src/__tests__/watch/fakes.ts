@@ -148,7 +148,7 @@ export function fakeCategory(
 
 /**
  * Recording fake cleaner. It inherits BaseCleaner.clearByCategory unchanged (so the §8.1 cleaner gate
- * accepts it and the real approvedPaths filter runs); only the delete primitive is replaced.
+ * accepts it and the real approvedPaths filter (§8.3) runs); only the delete primitive is replaced.
  * Without `root` it records paths and touches nothing. With `root` (a test's mkdtemp root) it also
  * clears the path for real, and throws for any path outside that root. clear() records and throws.
  */
@@ -204,11 +204,21 @@ export class RecordingCleaner extends BaseCleaner {
   }
 }
 
-/** Throws unless `p` is strictly inside `root` (lexically, after resolve). */
+/**
+ * Throws unless `p` is strictly inside `root`, symlinks resolved: a symlink at `p` itself is refused,
+ * and an existing `p` is checked by its realpath, so a link in a parent cannot point the delete outside.
+ */
 export function assertInside(root: string, p: string): void {
-  const rel = path.relative(path.resolve(root), path.resolve(p));
-  if (!rel || rel.startsWith("..") || path.isAbsolute(rel))
-    throw new Error(`delete target outside the test root: ${p}`);
+  const outside = () => new Error(`delete target outside the test root: ${p}`);
+  let target = path.resolve(p);
+  try {
+    if (fs.lstatSync(target).isSymbolicLink()) throw outside();
+    target = fs.realpathSync(target);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  const rel = path.relative(fs.realpathSync(root), target);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw outside();
 }
 
 /**
