@@ -52,8 +52,6 @@ vi.mock("execa", () => ({
 
 import { CacheManager } from "../../cleaners";
 
-// Lane A (project-artifacts) de-scopes these; drop from the list once merged.
-const PENDING_LANE_A = new Set(["cargo", "turbo"]);
 const DYNAMIC = new Set(["app-caches", "universal-binary", "tmp"]);
 
 const norm = (p: string): string => p.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -77,7 +75,7 @@ async function collect(): Promise<Map<string, string[]>> {
   };
   const out = new Map<string, string[]>();
   for (const [name, cleaner] of manager.cleaners) {
-    if (DYNAMIC.has(name) || PENDING_LANE_A.has(name)) continue;
+    if (DYNAMIC.has(name)) continue;
     const paths = new Set<string>();
     try {
       for (const p of (await cleaner.getCacheInfo()).paths ?? [])
