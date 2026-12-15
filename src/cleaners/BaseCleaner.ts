@@ -410,7 +410,7 @@ export abstract class BaseCleaner implements CleanerModule {
         ),
       );
     } catch (error) {
-      console.error(`Failed to clear ${path}:`, error);
+      console.error("Failed to clear %s:", path, error);
     }
   }
 
