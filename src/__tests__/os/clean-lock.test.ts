@@ -42,18 +42,21 @@ describe("withCleanLock", () => {
     expect(await readLock(await ensureAgentHome())).toBeNull();
   });
 
-  onMac("refuses without running fn while another run holds the lock", async () => {
-    const held = await acquireLock(await ensureAgentHome(), { waitMs: 0 });
-    expect(held).not.toBeNull();
-    let ran = false;
-    await expect(
-      withCleanLock(async () => {
-        ran = true;
-      }, 300),
-    ).rejects.toThrow(/agent busy/);
-    expect(ran).toBe(false);
-    await held!.release();
-  });
+  onMac(
+    "refuses without running fn while another run holds the lock",
+    async () => {
+      const held = await acquireLock(await ensureAgentHome(), { waitMs: 0 });
+      expect(held).not.toBeNull();
+      let ran = false;
+      await expect(
+        withCleanLock(async () => {
+          ran = true;
+        }, 300),
+      ).rejects.toThrow(/agent busy/);
+      expect(ran).toBe(false);
+      await held!.release();
+    },
+  );
 
   it("off macOS runs fn without the agent home or lock (no UB agent there)", async () => {
     const real = process.platform;
