@@ -608,14 +608,14 @@ Skip confirmation prompts when thinning.
 
 ### `squeaky watch`
 
-Watch free space on each chosen drive and post a notification when one is under its minimum. macOS only: on other platforms every subcommand prints "squeaky watch is macOS-only for now" and exits 1. **It never cleans:** the only scan is a dry run, run in the foreground, that measures how much could be cleared.
+Watch free space on each chosen drive and post a notification when one is under its minimum. macOS only: on other platforms every subcommand prints "squeaky watch is macOS-only for now" and exits 1. **The agent never cleans:** deletes happen only in `squeaky watch review`, which you run and approve yourself in your own terminal (level 2).
 
 The LaunchAgent `com.squeaky-clean.watch` runs `squeaky watch check --background` every 5 minutes and when a drive mounts. A background tick only reads free space (no scan, no network update check). A drive is low when free space is under its minimum, and ok again only when it is 10 % above it. A low drive gets one banner, then at most one more every 24 hours; banners due in quiet hours (default 23:00-08:00) are sent after them, and none in the first 10 minutes after boot. Drives in one APFS container share one free figure and one banner, using the strictest minimum.
 
 The global `--json` works with `status`, `check` and `doctor`.
 
 ```bash
-squeaky watch setup   [--drive <uuid|name>=<GiB>]... [--level 0|1] [--notify banner|off]
+squeaky watch setup   [--drive <uuid|name>=<GiB>]... [--level 0|1|2] [--notify banner|off]
                       [--quiet-hours 23:00-08:00|none] [--exclude <drive>:<cleaner>]...
                       [--yes] [--no-install] [--print-plist]
 squeaky watch status
@@ -625,13 +625,16 @@ squeaky watch uninstall [--purge]
 squeaky watch doctor
 squeaky watch pause   [--for 1h|8h|1d|7d]
 squeaky watch resume
+squeaky watch review  [planId] [--dry-run]
+squeaky watch defer   <planId> [--for 1h|4h|1d|7d]
+squeaky free          --need <size> [--volume <path>] [--timeout <s>] [--json]
 ```
 
 #### `setup`
 Lists the mounted drives (and configured drives that are offline), asks for each drive's minimum free space in GiB, sends a test notification and asks "Did you see it?" (trying `terminal-notifier`, then `osascript`), shows which drives would alert now, then saves `diskWatch` in the config and installs the agent. The minimum is the `df` figure, lower than Finder's "available" (which counts purgeable space). Pre-filled minimums: 15 GiB for the internal drive, 50 GiB for a drive named CHENDRIX, 100 GiB for one named BOLT, and 5 % of the size (between 10 and 50 GiB) for any other drive.
 
 - `--drive <uuid|name>=<GiB>` - minimum for one drive (repeatable).
-- `--level 0|1` - 0 watches without notifying; 1 notifies (default).
+- `--level 0|1|2` - 0 watches without notifying; 1 notifies (default for `--yes`); 2 "ask first": the banner says `Run: squeaky watch review`. The wizard asks once for drives that have no level yet and offers "Ask first" first; drives already configured keep their level.
 - `--notify banner|off` - `off` records state but posts nothing.
 - `--quiet-hours HH:MM-HH:MM|none` - hold banners in this window.
 - `--exclude <drive>:<cleaner>` - leave a cleaner out of that drive's estimate (repeatable). Cleaners: `app-caches`, `tmp`, `go-build`, `node-gyp`, `jetbrains`, `project-artifacts`, `agent-scratch`.
@@ -640,7 +643,7 @@ Lists the mounted drives (and configured drives that are offline), asks for each
 - `--print-plist` - print the LaunchAgent plist.
 
 #### `status`
-One row per watched drive: name, short id, mounted or offline, free, minimum, ok/low, level, the estimate and its age, last and next allowed notification. The header shows whether the agent is loaded (or broken, with its last exit code), any pause, whether a clean is running, the notifier and the watch home. A low drive whose estimate is older than 24 hours is measured again (a dry run). `status` never posts a notification.
+One row per watched drive: name, short id, mounted or offline, free, minimum, ok/low, level, the estimate and its age, last and next allowed notification. The header shows whether the agent is loaded (or broken, with its last exit code), any pause, whether a clean is running, the notifier and the watch home. A low drive whose estimate is older than 24 hours is measured again (a dry run). For a level-2 drive (`level ask`) it also shows the plan (ready and needs-a-look bytes, age, expiry, or who deferred it until when), the last `free --need`, and the last review run with its free-space change. `status` never posts a notification.
 
 #### `check`
 Checks every watched drive now, posts any notification that is due and measures low drives whose estimate is older than 24 hours. `--background` is the agent's tick (no scan). `--dry-run` prints the decision and writes and posts nothing.
@@ -649,7 +652,47 @@ Checks every watched drive now, posts any notification that is due and measures 
 `install` writes `~/Library/LaunchAgents/com.squeaky-clean.watch.plist` and loads it with `launchctl bootstrap`. It needs a logged-in desktop session (not SSH), and node and squeaky-clean on the internal drive (the Homebrew `opt` paths survive `brew upgrade`). `uninstall` unloads and removes the plist and sets `diskWatch.enabled` to false; config and history are kept. `--purge` also removes the watch home. **Run `squeaky watch uninstall` before `brew uninstall squeaky-clean`.**
 
 #### `doctor`
-Read-only checks: config, plist and `plutil -lint`, agent loaded and its last exit code, node and cli.js present and on the internal drive, Homebrew version, watch home (`~/Library/Application Support/squeaky-clean-watch`, mode 700), log folder (`~/Library/Logs/squeaky-clean`), the saved notifier and log sizes. Exits 1 when a check fails.
+Read-only checks: config, plist and `plutil -lint`, agent loaded and its last exit code, node and cli.js present and on the internal drive, Homebrew version, watch home (`~/Library/Application Support/squeaky-clean-watch`, mode 700), log folder (`~/Library/Logs/squeaky-clean`), the saved notifier, log sizes, the `audit.jsonl` chain (and any run that started without ending), `queue.json`, and whether the agent home that `review` needs is reachable. Exits 1 when a check fails.
+
+Config keys added with level 2: `diskWatch.defaults.snoozeHours` (default 4, 1-168: the default defer length and the cap for a defer made without a terminal) and `diskWatch.defaults.minUsefulGiB` (default 1: below this no plan is queued). Downgrading to a release without level 2 is not supported.
+
+#### `review`
+Approves deletes for a level-2 drive. Only you, in your own terminal:
+1. It refuses when any parent process is `script`, `expect`, `unbuffer`, `python*` or a coding agent (`claude`, `codex`), and when `/dev/tty` cannot be opened. Answers are read from `/dev/tty`, never from stdin. There is no `--yes` and no `--force`. Each prompt times out after 10 minutes.
+2. It picks the plan (the `planId` argument, the only plan, or a list) or, for a low level-2 drive with none, scans it read only and queues a plan. A plan lists the allowlisted cache folders on that drive with their tier and size; it expires after 24 hours.
+3. It shows a summary by cleaner and tier, the 15 biggest items and how many folders were not offered.
+4. Choose **Approve all ready**, **Pick** (groups, ready ones pre-ticked; expand a group for single items, 50 rows at most), **Defer** (1h / snoozeHours / 1d / 7d) or **Cancel**.
+5. Confirm: `y` when only ready items are ticked; type the drive name when a caution or manual item is ticked (3 tries).
+6. Only then it takes `agent.lock` (shared with `clean`, `auto` and UB thinning; it lives in the agent home, so BOLT must be mounted) and `queue.lock`, checks that the plan and the drive are unchanged, and deletes. Before each cleaner's batch it rescans that cleaner, drops items whose tier or folders changed, re-checks the drive's identity and every path's realpath, and deletes only the approved paths.
+7. It prints folders cleared, not cleared, dropped as changed and not reached, and free space before and after. Exit 0 when the pass finished, 1 when it stopped early.
+
+`--dry-run` stops after the confirmation and prints what would be deleted. It writes nothing (no plan, no audit line).
+
+Every approval, defer and batch is appended to `audit.jsonl` in the watch home: one JSON line each, chained by sha256 (`watch doctor` checks the chain). The chain detects edits; it does not stop a same-user process from rewriting the whole file.
+
+#### `defer`
+Holds a plan's banner until the time given. From a script or agent (no terminal) the length is capped at `snoozeHours` and a third defer in a row is refused (exit 3, "defer again from your own terminal"); a defer from `review` resets the count. `status` shows "deferred by cli" or "deferred by tty".
+
+#### `squeaky free`
+For coding agents that need disk space. It never deletes, approves, opens `/dev/tty` or posts a notification.
+
+```bash
+squeaky free --need 20GiB [--volume <path>] [--timeout 90] [--json]
+```
+
+- `--need` - binary units: `20GiB` = `20GB` = 20 × 1024³ bytes; `1TiB` works too.
+- `--volume` - a path on the drive (default: the current folder).
+- `--timeout` - seconds for the whole run (default 90).
+
+| Exit | `status` | Meaning |
+|---|---|---|
+| 0 | `enough` | the drive already has `need` free |
+| 2 | `pending-approval` | a plan is queued; ask the owner to run `squeaky watch review`, then run `free` again with the same `--need`. Has `canFree`, `needsLook`, `shortfall` and a per-cleaner summary |
+| 2 | `deferred` | the owner deferred this drive until `deferredUntil` |
+| 3 | `cannot-free` | not now; `reason` is one of `not-watched`, `level-0`, `level-1`, `queue-busy`, `agent-busy`, `scan-timeout`, `below-minimum`, `cannot-free`, and `retry` says whether trying later can help |
+| 1 | `error` | bad `--need`, invalid config, or not macOS |
+
+Without a terminal on stdout the output has sizes per cleaner and tier only: no paths and no category ids (`--json` too). A live plan is reused without a rescan.
 
 #### `pause` / `resume`
 `pause` stops notifications until `resume`, or for `--for` (`1h`, `8h`, `1d`, `7d`, or any `<n>h` / `<n>d`). Setting `SQUEAKY_WATCH_OFF=1` in the agent's environment also stops it.

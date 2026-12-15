@@ -325,7 +325,7 @@ squeaky config --disable app-caches        # disable persistently
 
 ### 🔔 Low-Space Notifications (`squeaky watch`, macOS)
 
-`squeaky watch` installs a small LaunchAgent (`com.squeaky-clean.watch`) that checks free space on each chosen drive every 5 minutes and when a drive mounts. When a drive is under its minimum it posts one notification, at most once per drive per day and not during quiet hours (23:00-08:00 by default). The notification shows how much the last `squeaky watch check` dry run said could be cleared. **It only notifies: it never cleans or deletes anything.**
+`squeaky watch` installs a small LaunchAgent (`com.squeaky-clean.watch`) that checks free space on each chosen drive every 5 minutes and when a drive mounts. When a drive is under its minimum it posts one notification, at most once per drive per day and not during quiet hours (23:00-08:00 by default). The notification shows how much the last `squeaky watch check` dry run said could be cleared. **The agent never cleans or deletes anything on its own.**
 
 ```bash
 squeaky watch setup                     # choose drives and minimums, test the banner, install
@@ -336,6 +336,17 @@ squeaky watch pause --for 8h            # or: squeaky watch resume
 squeaky watch doctor                    # read-only health check
 squeaky watch uninstall                 # remove the agent; keeps config and history
 ```
+
+**Level 2 ("ask first").** Set a drive to level 2 (`squeaky watch setup --level 2`, or "Ask first" in the wizard) and its banner ends with `Run: squeaky watch review`. `review` scans the drive, lists the cache folders it may free (ready ones first; caution and manual ones under "needs a look", never pre-ticked) and deletes only what you approve, after a `y` (or, when a needs-a-look item is ticked, the drive's name typed). It reads answers only from your own terminal (`/dev/tty`) and refuses to run under `script`, `expect` or a coding agent. Every approval and delete is written to a hash-chained `audit.jsonl` in the watch home.
+
+```bash
+squeaky watch review --dry-run          # show the plan and what would go; writes nothing
+squeaky watch review                    # approve all ready / pick / defer / cancel
+squeaky watch defer <planId> --for 4h   # hold the banner (from a script: max snoozeHours, 2 in a row)
+squeaky free --need 20GiB --json        # for coding agents: exit 0 enough, 2 waiting for review, 3 not now
+```
+
+`squeaky free` never deletes and never approves: it reports what could be freed (sizes per cleaner and tier, no paths without a terminal) and queues a plan for you to review. Downgrading to a release before level 2 is not supported (it reports the config as invalid).
 
 The agent runs the Homebrew paths (`/opt/homebrew/opt/node`, `/opt/homebrew/opt/squeaky-clean`), so install squeaky-clean with Homebrew first; `install` refuses a copy on an external drive or under a version manager. **Run `squeaky watch uninstall` before `brew uninstall squeaky-clean`**, or the agent is left pointing at a missing file (`watch doctor` reports it). On Linux and Windows the `watch` commands print "unsupported".
 

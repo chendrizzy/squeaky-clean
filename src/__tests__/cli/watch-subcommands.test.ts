@@ -8,6 +8,9 @@ const h = vi.hoisted(() => ({
   status: vi.fn(),
   check: vi.fn(),
   setup: vi.fn(),
+  review: vi.fn(),
+  defer: vi.fn(),
+  free: vi.fn(),
   clean: vi.fn(),
   update: vi.fn(),
 }));
@@ -15,7 +18,10 @@ vi.mock("../../commands/watch", () => ({
   watchStatusCommand: h.status,
   watchCheckCommand: h.check,
   watchSetupCommand: h.setup,
+  watchReviewCommand: h.review,
+  watchDeferCommand: h.defer,
 }));
+vi.mock("../../commands/free", () => ({ freeCommand: h.free }));
 vi.mock("../../commands/clean", () => ({ cleanCommand: h.clean }));
 vi.mock("../../commands/update", () => ({ backgroundUpdateCheck: h.update }));
 
@@ -91,6 +97,69 @@ describe("squeaky watch parsing", () => {
       exclude: ["BOLT:tmp"],
       install: false,
     });
+  });
+});
+
+describe("P4 commands", () => {
+  const argv0 = process.argv;
+  let exit: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vol.fromJSON({
+      [PKG]: JSON.stringify({
+        name: "squeaky-clean",
+        version: "0.0.0-test",
+        description: "t",
+      }),
+    });
+    for (const f of Object.values(h)) f.mockReset().mockResolvedValue(0);
+    exit = vi
+      .spyOn(process, "exit")
+      .mockImplementation((() => undefined) as never);
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  });
+  afterEach(() => {
+    process.argv = argv0;
+    process.exitCode = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it("review [planId] --dry-run reaches review", async () => {
+    await runCli(["watch", "review", "abc123", "--dry-run"]);
+    await vi.waitFor(() => expect(h.review).toHaveBeenCalledTimes(1));
+    expect(h.review.mock.calls[0][0]).toBe("abc123");
+    expect(h.review.mock.calls[0][1]).toMatchObject({ dryRun: true });
+  });
+
+  it.each(["--yes", "--force"])(
+    "review has no %s: commander exits 1 before review could run",
+    async (flag) => {
+      await runCli(["watch", "review", flag]);
+      await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+      // the mocked exit returns, so commander carries on; a real exit(1) ends the process first
+      const exitAt = exit.mock.invocationCallOrder[0];
+      const reviewAt = h.review.mock.invocationCallOrder[0] ?? Infinity;
+      expect(exitAt).toBeLessThan(reviewAt);
+    },
+  );
+
+  it("defer <planId> --for 4h reaches defer", async () => {
+    await runCli(["watch", "defer", "abc123", "--for", "4h"]);
+    await vi.waitFor(() => expect(h.defer).toHaveBeenCalledTimes(1));
+    expect(h.defer.mock.calls[0].slice(0, 2)).toEqual([
+      "abc123",
+      { for: "4h" },
+    ]);
+  });
+
+  it("free --need 20GiB --json reaches free, exits with its code, no update check", async () => {
+    h.free.mockResolvedValue(2);
+    await runCli(["free", "--need", "20GiB", "--json"]);
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(2));
+    expect(h.free.mock.calls[0][0]).toMatchObject({
+      need: "20GiB",
+      json: true,
+    });
+    expect(h.update).not.toHaveBeenCalled();
   });
 });
 

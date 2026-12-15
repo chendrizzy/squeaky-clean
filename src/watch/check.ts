@@ -1,4 +1,3 @@
-import * as fsp from "fs/promises";
 import * as os from "os";
 import { config as userConfig } from "../config";
 import {
@@ -24,6 +23,7 @@ import {
 import * as store from "./state";
 import type { DriveState, Estimate, WatchState } from "./state";
 import type { Plan, Queue } from "./types";
+import { readQueue } from "./queue";
 import {
   groupFor,
   NOTIFY_TITLE,
@@ -108,25 +108,11 @@ export function defaultCheckDeps(): CheckDeps {
     volumes: defaultVolumeDeps,
     post: (n, b) => postNotification(n, b),
     store,
-    readQueue: readQueueFile,
+    // read only: a corrupt file is left for the writers (review, free) to rename
+    readQueue: (p) => readQueue(p, { dryRun: true }),
     ensureHome: (uuids) => ensureWatchHome(uuids, paths),
     stderr: (l) => process.stderr.write(l + "\n"),
   };
-}
-
-/**
- * Read-only, never throws, never renames a corrupt file (the writers own that). Kept local so the
- * tick imports nothing heavy; the queue.ts reader is the same shape.
- */
-async function readQueueFile(paths: WatchPaths): Promise<Queue> {
-  try {
-    const q = JSON.parse(await fsp.readFile(paths.queue, "utf8")) as Queue;
-    return q?.version === 1 && Array.isArray(q.plans)
-      ? q
-      : { version: 1, plans: [] };
-  } catch {
-    return { version: 1, plans: [] };
-  }
 }
 
 // ---------- pure decision ----------

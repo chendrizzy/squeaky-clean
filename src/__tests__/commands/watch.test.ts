@@ -126,6 +126,7 @@ describe("watch setup", () => {
       { drives: ["INT", "BLT"] },
       { gib: 15 },
       { gib: 100 },
+      { level: 2 },
       { notify: "banner" },
       { seen: false }, // terminal-notifier banner not seen
       { seen: true }, // osascript seen
@@ -164,6 +165,7 @@ describe("watch setup", () => {
     const answers = [
       { drives: ["INT"] },
       { gib: 15 },
+      { level: 2 },
       { notify: "banner" },
       { seen: false },
       { seen: false },
@@ -182,7 +184,7 @@ describe("watch setup", () => {
 
   it.each([
     [{ exclude: ["BOLT:docker"] }, /--exclude/],
-    [{ level: "2" }, /--level/],
+    [{ level: "3" }, /--level/],
     [{ drive: ["Nope=5"] }, /no drive "Nope"/],
     [{ quietHours: "late" }, /--quiet-hours/],
   ])("rejects %j and saves nothing", async (opts, err) => {
@@ -191,6 +193,47 @@ describe("watch setup", () => {
       watchSetupCommand({ yes: true, install: false, ...opts }, t.d),
     ).rejects.toThrow(err);
     expect(t.saved).toEqual([]);
+  });
+
+  it("--level 2 is accepted and saved", async () => {
+    const t = deps();
+    expect(
+      await watchSetupCommand({ yes: true, level: "2", install: false }, t.d),
+    ).toBe(0);
+    const vols = (t.saved[0] as { volumes: { level: number }[] }).volumes;
+    expect(vols.every((v) => v.level === 2)).toBe(true);
+  });
+
+  it("wizard: new drives default to 'Ask first' (level 2); a configured drive keeps its level", async () => {
+    const prev = {
+      enabled: true,
+      volumes: [{ id: "BLT", label: "BOLT", thresholdGiB: 100, level: 1 }],
+    };
+    const answers = [
+      { drives: ["INT", "BLT"] },
+      { gib: 15 },
+      { gib: 100 },
+      { level: 2 },
+      { notify: "off" },
+      { ok: true },
+    ];
+    const prompt = vi.fn(async (q: { name: string; default?: unknown }[]) => {
+      if (q[0].name === "level") expect(q[0].default).toBe(0); // first choice: Ask first
+      return answers.shift();
+    });
+    const t = deps({
+      prompt: prompt as unknown as WatchCmdDeps["prompt"],
+      scan: async () => ({}),
+      loadConfig: () =>
+        ({ diskWatch: t.saved.at(-1) ?? prev }) as unknown as UserConfig,
+    });
+    expect(await watchSetupCommand({ install: false }, t.d)).toBe(0);
+    expect(t.saved[0]).toMatchObject({
+      volumes: [
+        { id: "INT", level: 2 },
+        { id: "BLT", level: 1 },
+      ],
+    });
   });
 
   it("refuses when the existing diskWatch block is invalid", async () => {
@@ -327,6 +370,60 @@ describe("watch check / status", () => {
       estimate: { bytes: 2 * GiB, partial: true },
       lastNotifiedAt: null,
     });
+  });
+
+  it("status --json shows a level-2 drive's plan and the last review run", async () => {
+    fs.mkdirSync("/wh/stamps", { recursive: true, mode: 0o700 });
+    const plan = {
+      planId: "abcdefgh-1-0",
+      createdAt: new Date(NOW - 2 * 3600_000).toISOString(),
+      expiresAt: new Date(NOW + 22 * 3600_000).toISOString(),
+      drive: { uuid: "INT" },
+      readyBytes: 9 * GiB,
+      needsLookBytes: 30 * GiB,
+      deferredUntil: null,
+      deferredBy: null,
+      lastNeed: { bytes: 600 * GiB, at: new Date(NOW).toISOString() },
+    };
+    fs.writeFileSync(
+      paths.queue,
+      JSON.stringify({ version: 1, plans: [plan] }),
+    );
+    fs.writeFileSync(
+      paths.audit,
+      JSON.stringify({
+        seq: 1,
+        ts: new Date(NOW).toISOString(),
+        type: "run-end",
+        executed: ["a", "b"],
+        statfsBefore: GiB,
+        statfsAfter: 3 * GiB,
+      }) + "\n",
+    );
+    const t = deps({
+      loadConfig: () =>
+        ({
+          diskWatch: {
+            enabled: true,
+            volumes: [{ id: "INT", thresholdGiB: 15, level: 2 }],
+          },
+        }) as unknown as UserConfig,
+      launchd: () =>
+        ({
+          launchctl: async () => ({ code: 113, stdout: "", stderr: "" }),
+        }) as unknown as LaunchdDeps,
+    });
+    expect(await watchStatusCommand({ json: true }, t.d)).toBe(0);
+    const out = JSON.parse(t.lines.join("\n"));
+    expect(out.drives[0]).toMatchObject({
+      level: 2,
+      plan: {
+        id: "abcdefgh-1-0",
+        readyBytes: 9 * GiB,
+        lastNeed: { bytes: 600 * GiB },
+      },
+    });
+    expect(out.header.lastRun).toMatchObject({ items: 2, freedBytes: 2 * GiB });
   });
 
   it("off macOS: commands say unsupported and exit 1; the background tick exits 0", async () => {
