@@ -42,9 +42,12 @@ async function defaultAggregate(results: ClearResult[]) {
   return aggregateVolumeBreakdown(results, true);
 }
 
-const TIMED_OUT = Symbol("timeout");
+export const TIMED_OUT = Symbol("timeout");
 
-function race<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+export function race<T>(
+  p: Promise<T>,
+  ms: number,
+): Promise<T | typeof TIMED_OUT> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
     timer = setTimeout(() => resolve(TIMED_OUT), ms);

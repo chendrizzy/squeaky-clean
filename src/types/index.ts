@@ -32,6 +32,8 @@ export interface CacheCategory {
   safety?: SafetyTier;
   /** false when the tier is the classifier's unmatched fallback; unattended plans require true. */
   matched?: boolean;
+  /** Set on moves into a trash folder: the bytes are freed only by a later purge, so plans count them as 0. */
+  held?: true;
   useCase:
     | "development"
     | "testing"
@@ -328,6 +330,11 @@ export interface CleanerModule {
     cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
+    /**
+     * When set, only these exact paths may be cleared (a category left with none is skipped), and each
+     * only when its re-check passes right before the delete.
+     */
+    approvedPaths?: ApprovedPaths,
   ) => Promise<ClearResult>;
 }
 
@@ -364,3 +371,9 @@ export interface CacheSizeInfo {
   byType: Record<CacheType, number>;
   byTool: Record<string, number>;
 }
+
+/**
+ * Approved path → a re-check run right before its delete: true while the path still has the realpath,
+ * link state and device the caller froze (disk-watch plan §8.2 step 4.5).
+ */
+export type ApprovedPaths = ReadonlyMap<string, () => Promise<boolean>>;

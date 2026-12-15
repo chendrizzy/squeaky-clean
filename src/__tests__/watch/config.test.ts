@@ -47,10 +47,29 @@ describe("diskWatch config", () => {
     expect(r.config.volumes[0].level).toBe(1);
   });
 
-  it("levels 2-4 are rejected until P4/P5", () => {
-    for (const level of [2, 3, 4])
+  it("levels 0-2 are accepted, 3 and 4 rejected until P5", () => {
+    for (const level of [3, 4])
       expect(parseDiskWatch({ volumes: [{ id: "A", level }] }).ok).toBe(false);
-    expect(parseDiskWatch({ volumes: [{ id: "A", level: 0 }] }).ok).toBe(true);
+    for (const level of [0, 1, 2])
+      expect(parseDiskWatch({ volumes: [{ id: "A", level }] }).ok).toBe(true);
+  });
+
+  it("P4 defaults: parseDiskWatch({}) and an old config get snoozeHours 4 and minUsefulGiB 1", () => {
+    for (const raw of [
+      {},
+      undefined,
+      { defaults: { renotifyHours: 12, rearmMarginPct: 5 } },
+    ]) {
+      const r = parseDiskWatch(raw);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.config.defaults.snoozeHours).toBe(4);
+      expect(r.config.defaults.minUsefulGiB).toBe(1);
+    }
+    expect(
+      parseDiskWatch({ defaults: { snoozeHours: 0 } }).ok ||
+        parseDiskWatch({ defaults: { snoozeHours: 169 } }).ok ||
+        parseDiskWatch({ defaults: { minUsefulGiB: 0.01 } }).ok,
+    ).toBe(false);
   });
 
   it("unknown excludeCleaners ids warn and are ignored", () => {

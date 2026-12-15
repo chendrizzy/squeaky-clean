@@ -163,15 +163,21 @@ class ConfigManager {
    * falling back to defaults (which could widen what an unattended run cleans).
    */
   loadStrict(): UserConfig {
-    if (!fs.existsSync(this.configPath)) return { ...defaultConfig };
-    return this.parseStrict(() => fs.readFileSync(this.configPath, "utf-8"));
+    const file = this.strictPath();
+    if (!fs.existsSync(file)) return { ...defaultConfig };
+    return this.parseStrict(() => fs.readFileSync(file, "utf-8"));
+  }
+
+  /** The --config file when one was loaded, else the default config path. */
+  private strictPath(): string {
+    return this.customConfigPath ?? this.configPath;
   }
 
   /** Same as loadStrict with async fs only, so a slow volume cannot block the event loop (the watch tick's deadline timer). */
   async loadStrictAsync(): Promise<UserConfig> {
     let text: string;
     try {
-      text = await fs.promises.readFile(this.configPath, "utf-8");
+      text = await fs.promises.readFile(this.strictPath(), "utf-8");
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT")
         return { ...defaultConfig };
@@ -188,15 +194,17 @@ class ConfigManager {
       parsed = JSON.parse(read());
     } catch (e) {
       throw new Error(
-        `Config ${this.configPath} is unreadable or corrupt; refusing to use defaults (${(e as Error).message})`,
+        `Config ${this.strictPath()} is unreadable or corrupt; refusing to use defaults (${(e as Error).message})`,
       );
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
       throw new Error(
-        `Config ${this.configPath} is not a JSON object; refusing to use defaults`,
+        `Config ${this.strictPath()} is not a JSON object; refusing to use defaults`,
       );
-    this.store = this.deepMerge(defaultConfig, parsed);
-    return this.store;
+    const merged = this.deepMerge(defaultConfig, parsed);
+    if (this.customConfigPath) this.customConfig = merged;
+    else this.store = merged;
+    return merged;
   }
 
   /** Atomic: temp file in the same dir, then rename. Throws on failure. */

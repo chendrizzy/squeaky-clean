@@ -6,6 +6,7 @@ import {
   ClearResult,
   CacheType,
   CacheSelectionCriteria,
+  ApprovedPaths,
 } from "../types";
 import { existsSync, statSync } from "fs";
 import { rm, readdir } from "fs/promises";
@@ -203,6 +204,7 @@ export abstract class BaseCleaner implements CleanerModule {
     _cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
+    approvedPaths?: ApprovedPaths,
   ): Promise<ClearResult> {
     const categories = await this.getCacheCategories();
     const selectedCategories = categories.filter((c) => {
@@ -227,10 +229,11 @@ export abstract class BaseCleaner implements CleanerModule {
 
     for (const category of selectedCategories) {
       // Filter out protected paths from this category
+      // Then, when the caller approved exact paths, keep only those.
       const allowedPaths = this.filterProtectedPaths(
         category.paths,
         protectedPaths,
-      );
+      ).filter((p) => !approvedPaths || approvedPaths.has(p));
 
       if (allowedPaths.length > 0) {
         totalSizeBefore += category.size || 0;
@@ -240,7 +243,7 @@ export abstract class BaseCleaner implements CleanerModule {
         volumeEntries.push({ paths: allowedPaths, size: category.size || 0 });
       } else if (category.paths.length > 0) {
         printVerbose(
-          `Skipping category ${category.id} - all paths are protected`,
+          `Skipping category ${category.id} - no path is unprotected and approved`,
         );
       }
     }
@@ -249,9 +252,19 @@ export abstract class BaseCleaner implements CleanerModule {
     const volumeBreakdown = await computeVolumeBreakdown(volumeEntries);
 
     if (!dryRun) {
+      const skipped = new Set<string>();
       for (const path of clearedPaths) {
+        // Re-check right before the delete: the rescan above can take long enough for a frozen path
+        // to be swapped for a symlink, and clearPath follows links.
+        const recheck = approvedPaths?.get(path);
+        if (recheck && !(await recheck().catch(() => false))) {
+          console.error(`Skipped ${path}: changed since it was approved`);
+          skipped.add(path);
+          continue;
+        }
         await this.clearPath(path);
       }
+      clearedPaths = clearedPaths.filter((p) => !skipped.has(p));
     }
 
     return {
@@ -397,7 +410,7 @@ export abstract class BaseCleaner implements CleanerModule {
         ),
       );
     } catch (error) {
-      console.error(`Failed to clear ${path}:`, error);
+      console.error("Failed to clear %s:", path, error);
     }
   }
 

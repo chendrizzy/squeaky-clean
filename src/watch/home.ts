@@ -34,6 +34,12 @@ export interface WatchPaths {
   stamps: string;
   events: string;
   paused: string;
+  /** P4 frozen plans: `{version: 1, plans}`; written only under queue.lock */
+  queue: string;
+  /** lock file taken with acquireLock({home}, {name: "queue.lock"}) */
+  queueLock: string;
+  /** P4 hash-chained audit log */
+  audit: string;
 }
 
 export function watchPaths(home = watchHomeDir()): WatchPaths {
@@ -43,6 +49,9 @@ export function watchPaths(home = watchHomeDir()): WatchPaths {
     stamps: path.join(home, "stamps"),
     events: path.join(home, "events.jsonl"),
     paused: path.join(home, "watch.paused"),
+    queue: path.join(home, "queue.json"),
+    queueLock: path.join(home, "queue.lock"),
+    audit: path.join(home, "audit.jsonl"),
   };
 }
 

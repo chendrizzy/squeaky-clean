@@ -1,9 +1,10 @@
 # 🧼squeaky-clean✨
+
 <div align="center">
 
 **Easy cross-system development cache cleaner/manager with terminal and Raycast surfaces**
 
-Essentially a *"universal cachectl"*—**smart** *(sort of)*, **safe** (at least, I *think* it is...), and **configurable** cache cleaner/manager system with support for *most* common development tools. Designed as a shared core with multiple user-facing surfaces: the npm/Homebrew terminal CLI, guided TUI-style prompts, and the macOS Raycast extension.
+Essentially a _"universal cachectl"_—**smart** _(sort of)_, **safe** (at least, I _think_ it is...), and **configurable** cache cleaner/manager system with support for _most_ common development tools. Designed as a shared core with multiple user-facing surfaces: the npm/Homebrew terminal CLI, guided TUI-style prompts, and the macOS Raycast extension.
 
 [Features](#features) • [Installation](#installation) • [Raycast](#raycast-extension-macos) • [Usage](#usage) • [Configuration](#configuration) • [Supported Tools](#supported-tools) • [Contributing](#contributing)
 
@@ -108,11 +109,11 @@ This will guide you through selecting which caches to clean and confirming the c
 
 The Raycast extension exposes the main workflows as three top-level commands:
 
-| Command | What it maps to |
-|---------|------------------|
-| **Inspect Caches** | `squeaky list`, `squeaky sizes`, per-cleaner dry runs, and category inspection |
-| **Clean Caches** | `squeaky clean` with profile, type, tool, age, size, priority, use-case, category, and manual-consent filters |
-| **Quick Clean** | A one-action profile-based dry run or cleanup using Raycast preferences |
+| Command            | What it maps to                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- |
+| **Inspect Caches** | `squeaky list`, `squeaky sizes`, per-cleaner dry runs, and category inspection                                |
+| **Clean Caches**   | `squeaky clean` with profile, type, tool, age, size, priority, use-case, category, and manual-consent filters |
+| **Quick Clean**    | A one-action profile-based dry run or cleanup using Raycast preferences                                       |
 
 That three-command shape is deliberate: the deeper controls live inside the workflows instead of becoming a noisy one-command-per-CLI-subcommand palette. If a future workflow needs its own muscle memory, it can become a dedicated command without duplicating the existing dashboard.
 
@@ -189,19 +190,19 @@ squeaky clean --config my-config.json --dry-run
 
 ### Available Commands
 
-| Command | Description | Aliases |
-|---------|-------------|---------|
-| `clean` | Clean development caches with granular control | - |
-| `list` | List available caches and their status | `ls` |
-| `sizes` | Show cache sizes without clearing | - |
-| `categories` | Show detailed cache categories with usage patterns | `cats` |
-| `config` | Manage configuration | - |
-| `profile` | Show or set the active cleaning profile (`conservative`, `balanced`, `aggressive`) | - |
-| `doctor` | Check system and diagnose issues | - |
-| `auto` | Recommend and clean caches using smart heuristics | - |
-| `update` | Check for and install updates | - |
-| `interactive` | Start interactive configuration wizard | `i` |
-| `watch` | Notify when a drive runs low on free space (macOS; never cleans) | - |
+| Command       | Description                                                                        | Aliases |
+| ------------- | ---------------------------------------------------------------------------------- | ------- |
+| `clean`       | Clean development caches with granular control                                     | -       |
+| `list`        | List available caches and their status                                             | `ls`    |
+| `sizes`       | Show cache sizes without clearing                                                  | -       |
+| `categories`  | Show detailed cache categories with usage patterns                                 | `cats`  |
+| `config`      | Manage configuration                                                               | -       |
+| `profile`     | Show or set the active cleaning profile (`conservative`, `balanced`, `aggressive`) | -       |
+| `doctor`      | Check system and diagnose issues                                                   | -       |
+| `auto`        | Recommend and clean caches using smart heuristics                                  | -       |
+| `update`      | Check for and install updates                                                      | -       |
+| `interactive` | Start interactive configuration wizard                                             | `i`     |
+| `watch`       | Notify when a drive runs low on free space (macOS; never cleans)                   | -       |
 
 ### Command Options
 
@@ -216,6 +217,7 @@ squeaky clean --config my-config.json --dry-run
 - `-s, --sizes` - Show cache sizes before cleaning
 
 **🎯 Granular Selection Options:**
+
 - `--older-than <age>` - Clean caches older than specified age (e.g., `7d`, `2w`, `1m`)
 - `--newer-than <age>` - Clean caches newer than specified age
 - `--larger-than <size>` - Clean caches larger than specified size (e.g., `100MB`, `1GB`)
@@ -226,11 +228,13 @@ squeaky clean --config my-config.json --dry-run
 - `--sub-caches <cleaner:category,...>` - Clean specific sub-caches within a cleaner (e.g., `xcode:DerivedData,npm:logs`)
 
 **🚦 Safety & Profile Options:**
+
 - `--profile <name>` - Cleaning profile to apply (`conservative`, `balanced`, `aggressive`)
 - `--safety <tiers>` - Comma-separated safety tiers to clean (`safe`, `probably-safe`, `caution`, `manual`); overrides `--profile`
 - `--allow-manual <ids>` - Comma-separated category IDs consenting to manual-tier cleaning
 
 **🧹 App-Caches Breakdown:**
+
 - `--group-by <hierarchy>` - Group the app-caches breakdown by a single axis or comma-list hierarchy (e.g. `tier,kind,app`) or `none`; default `tier → kind → app`
 - `--summary` - Force the collapsed one-line summary (useful when `display.expand` is on); use `--json` for machine output
 - By default `clean --dry-run` shows the collapsed summary (`5.2 GB · 18 caches · 6 apps · top: …`); add `-v` to expand the tree. Configure default grouping/expansion and per-app excludes under `toolSettings.app-caches` (see the [Configuration Guide](docs/configuration-guide.md))
@@ -267,18 +271,18 @@ squeaky clean --config my-config.json --dry-run
 
 Every cache category is classified into one of four safety tiers, and the active cleaning profile decides which tiers get cleaned:
 
-| Tier | Meaning |
-|------|---------|
-| `safe` | Regenerated transparently; no observable downside to cleaning |
-| `probably-safe` | Regenerable; apps may start slower or re-download data once |
-| `caution` | May lose useful state (offline content, large re-downloads) or upset running apps |
-| `manual` | User-data adjacent; requires explicit per-item confirmation, never cleaned implicitly |
+| Tier            | Meaning                                                                               |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `safe`          | Regenerated transparently; no observable downside to cleaning                         |
+| `probably-safe` | Regenerable; apps may start slower or re-download data once                           |
+| `caution`       | May lose useful state (offline content, large re-downloads) or upset running apps     |
+| `manual`        | User-data adjacent; requires explicit per-item confirmation, never cleaned implicitly |
 
-| Profile | Tiers cleaned | Description |
-|---------|---------------|-------------|
-| `conservative` | safe | Only caches that are definitely safe to clean |
-| `balanced` (default) | safe, probably-safe | Safe caches plus regenerable ones that may cost a slower next launch |
-| `aggressive` | safe, probably-safe, caution | Everything except manual-confirmation items |
+| Profile              | Tiers cleaned                | Description                                                          |
+| -------------------- | ---------------------------- | -------------------------------------------------------------------- |
+| `conservative`       | safe                         | Only caches that are definitely safe to clean                        |
+| `balanced` (default) | safe, probably-safe          | Safe caches plus regenerable ones that may cost a slower next launch |
+| `aggressive`         | safe, probably-safe, caution | Everything except manual-confirmation items                          |
 
 ```bash
 # View the active profile (and all available profiles)
@@ -294,7 +298,7 @@ squeaky clean --all --profile aggressive
 squeaky clean --all --safety safe,caution
 ```
 
-**Manual tier = explicit consent.** Manual-tier categories (e.g. 100GB+ ML model stores) are *never* cleaned implicitly—no profile includes them, and `--force` cannot bypass the consent gate. Consent per category interactively when prompted, or pass category IDs explicitly:
+**Manual tier = explicit consent.** Manual-tier categories (e.g. 100GB+ ML model stores) are _never_ cleaned implicitly—no profile includes them, and `--force` cannot bypass the consent gate. Consent per category interactively when prompted, or pass category IDs explicitly:
 
 ```bash
 # Find category IDs first, then consent explicitly
@@ -304,7 +308,7 @@ squeaky clean --include app-caches --allow-manual <category-id>
 
 ### 🔎 System-Wide App Cache Discovery (`app-caches`)
 
-The `app-caches` cleaner discovers *non-developer* application caches across the whole system:
+The `app-caches` cleaner discovers _non-developer_ application caches across the whole system:
 
 - **macOS**: `~/Library/Caches`, Electron `Cache`/`GPUCache`/`Code Cache` dirs under `~/Library/Application Support`, sandboxed-app caches under `~/Library/Containers/*/Data/Library/Caches` and `~/Library/Group Containers/*/Library/Caches`, `~/Library/Logs`, and `~/.cache`
 - **Linux**: `~/.cache` (XDG), Electron caches under `~/.config/*`, plus Flatpak (`~/.var/app/*/cache`) and Snap (`~/snap/*/{current,common}/.cache`) app caches
@@ -325,7 +329,7 @@ squeaky config --disable app-caches        # disable persistently
 
 ### 🔔 Low-Space Notifications (`squeaky watch`, macOS)
 
-`squeaky watch` installs a small LaunchAgent (`com.squeaky-clean.watch`) that checks free space on each chosen drive every 5 minutes and when a drive mounts. When a drive is under its minimum it posts one notification, at most once per drive per day and not during quiet hours (23:00-08:00 by default). The notification shows how much the last `squeaky watch check` dry run said could be cleared. **It only notifies: it never cleans or deletes anything.**
+`squeaky watch` installs a small LaunchAgent (`com.squeaky-clean.watch`) that checks free space on each chosen drive every 5 minutes and when a drive mounts. When a drive is under its minimum it posts one notification, at most once per drive per day and not during quiet hours (23:00-08:00 by default). The notification shows how much the last `squeaky watch check` dry run said could be cleared. **The agent never cleans or deletes anything on its own.**
 
 ```bash
 squeaky watch setup                     # choose drives and minimums, test the banner, install
@@ -337,72 +341,83 @@ squeaky watch doctor                    # read-only health check
 squeaky watch uninstall                 # remove the agent; keeps config and history
 ```
 
+**Level 2 ("ask first").** Set a drive to level 2 (`squeaky watch setup --level 2`, or "Ask first" in the wizard) and its banner ends with `Run: squeaky watch review`. `review` scans the drive, lists the cache folders it may free (ready ones first; caution and manual ones under "needs a look", never pre-ticked) and deletes only what you approve, after a `y` (or, when a needs-a-look item is ticked, the drive's name typed). It reads answers only from your own terminal (`/dev/tty`) and refuses to run under `script`, `expect` or a coding agent. Every approval and delete is written to a hash-chained `audit.jsonl` in the watch home.
+
+```bash
+squeaky watch review --dry-run          # show the plan and what would go; writes nothing
+squeaky watch review                    # approve all ready / pick / defer / cancel
+squeaky watch defer <planId> --for 4h   # hold the banner (always max snoozeHours, 2 in a row; longer: Defer in review)
+squeaky free --need 20GiB --json        # for coding agents: exit 0 enough, 2 waiting for review, 3 not now
+```
+
+`squeaky free` never deletes and never approves: it reports what could be freed (sizes per cleaner and tier, no paths without a terminal) and queues a plan for you to review. Downgrading to a release before level 2 is not supported (it reports the config as invalid).
+
 The agent runs the Homebrew paths (`/opt/homebrew/opt/node`, `/opt/homebrew/opt/squeaky-clean`), so install squeaky-clean with Homebrew first; `install` refuses a copy on an external drive or under a version manager. **Run `squeaky watch uninstall` before `brew uninstall squeaky-clean`**, or the agent is left pointing at a missing file (`watch doctor` reports it). On Linux and Windows the `watch` commands print "unsupported".
 
 ## 🛠️ Supported Tools
 
 ### Package Managers
 
-| Tool | Caches Cleaned |
-|------|----------------|
-| **npm** | `~/.npm`, `node_modules/.cache` |
-| **Yarn** | `~/.yarn/cache`, `.yarn/cache` |
-| **pnpm** | `~/.pnpm-store`, `~/.cache/pnpm` |
-| **Bun** | `~/.bun/install/cache` |
-| **pip** | `~/.cache/pip` |
-| **Cargo** | Cargo registry, git, and build caches |
-| **Poetry** | Poetry package caches |
-| **Pipenv** | Pipenv caches |
-| **CocoaPods** | CocoaPods caches |
-| **SwiftPM** | Swift Package Manager caches |
-| **NuGet** | NuGet package caches |
-| **Homebrew** | `brew --cache`, old versions |
-| **Nix** | `/nix/store` garbage, old generations |
+| Tool          | Caches Cleaned                        |
+| ------------- | ------------------------------------- |
+| **npm**       | `~/.npm`, `node_modules/.cache`       |
+| **Yarn**      | `~/.yarn/cache`, `.yarn/cache`        |
+| **pnpm**      | `~/.pnpm-store`, `~/.cache/pnpm`      |
+| **Bun**       | `~/.bun/install/cache`                |
+| **pip**       | `~/.cache/pip`                        |
+| **Cargo**     | Cargo registry, git, and build caches |
+| **Poetry**    | Poetry package caches                 |
+| **Pipenv**    | Pipenv caches                         |
+| **CocoaPods** | CocoaPods caches                      |
+| **SwiftPM**   | Swift Package Manager caches          |
+| **NuGet**     | NuGet package caches                  |
+| **Homebrew**  | `brew --cache`, old versions          |
+| **Nix**       | `/nix/store` garbage, old generations |
 
 ### Build Tools
 
-| Tool | Caches Cleaned |
-|------|----------------|
-| **Webpack** | `.webpack-cache`, `node_modules/.cache/webpack` |
-| **Vite** | `node_modules/.vite`, `.vite-cache` |
-| **Nx** | `node_modules/.cache/nx`, `.nx/cache` |
-| **Turbo** | `.turbo`, `node_modules/.cache/turbo` |
-| **Flutter** | `~/.pub-cache`, `build/` |
-| **node-gyp** | Native addon build caches |
-| **Go Build** | Go build caches |
-| **Maven** | Maven repository and build caches |
-| **Playwright** | Browser binaries and Playwright caches |
-| **Gradle** | `~/.gradle/caches`, `.gradle/` |
+| Tool           | Caches Cleaned                                  |
+| -------------- | ----------------------------------------------- |
+| **Webpack**    | `.webpack-cache`, `node_modules/.cache/webpack` |
+| **Vite**       | `node_modules/.vite`, `.vite-cache`             |
+| **Nx**         | `node_modules/.cache/nx`, `.nx/cache`           |
+| **Turbo**      | `.turbo`, `node_modules/.cache/turbo`           |
+| **Flutter**    | `~/.pub-cache`, `build/`                        |
+| **node-gyp**   | Native addon build caches                       |
+| **Go Build**   | Go build caches                                 |
+| **Maven**      | Maven repository and build caches               |
+| **Playwright** | Browser binaries and Playwright caches          |
+| **Gradle**     | `~/.gradle/caches`, `.gradle/`                  |
 
 ### IDEs & Editors
 
-| Tool | Caches Cleaned |
-|------|----------------|
-| **VS Code** | `~/.config/Code/Cache*`, Extensions cache |
-| **Xcode** | `~/Library/Developer/Xcode/DerivedData` |
-| **Android Studio** | `~/.android/cache`, Build cache |
-| **JetBrains IDEs** | `~/.cache/JetBrains/*/caches` |
-| **Windsurf** | Windsurf editor caches, logs, extensions, and workspace data |
-| **Cursor** | Cursor editor caches, logs, extensions, and workspace data |
-| **Zed** | Zed editor caches and logs |
-| **Antigravity** | Antigravity IDE caches, logs, extensions, and workspace data |
+| Tool               | Caches Cleaned                                               |
+| ------------------ | ------------------------------------------------------------ |
+| **VS Code**        | `~/.config/Code/Cache*`, Extensions cache                    |
+| **Xcode**          | `~/Library/Developer/Xcode/DerivedData`                      |
+| **Android Studio** | `~/.android/cache`, Build cache                              |
+| **JetBrains IDEs** | `~/.cache/JetBrains/*/caches`                                |
+| **Windsurf**       | Windsurf editor caches, logs, extensions, and workspace data |
+| **Cursor**         | Cursor editor caches, logs, extensions, and workspace data   |
+| **Zed**            | Zed editor caches and logs                                   |
+| **Antigravity**    | Antigravity IDE caches, logs, extensions, and workspace data |
 
 ### Browsers (Development)
 
-| Tool | Caches Cleaned |
-|------|----------------|
-| **Chrome** | Dev tools cache, Service workers |
+| Tool        | Caches Cleaned                   |
+| ----------- | -------------------------------- |
+| **Chrome**  | Dev tools cache, Service workers |
 | **Firefox** | Dev tools cache, Temporary files |
 
 ### System Tools
 
-| Tool | Caches Cleaned |
-|------|----------------|
-| **Docker** | Unused containers, images, volumes |
-| **Universal Binary** (`universal-binary`) | Apple Silicon app thinning, handled by the separate `squeaky ub` command |
-| **ShipIt** | ShipIt and Google Keystone updater caches |
-| **App Caches** (`app-caches`) | System-wide discovered application caches, classified by [safety tier](#-safety-tiers--cleaning-profiles) |
-| **Temp Files** (`tmp`) | Abandoned user-owned temp files with active-task-aware filtering |
+| Tool                                      | Caches Cleaned                                                                                            |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| **Docker**                                | Unused containers, images, volumes                                                                        |
+| **Universal Binary** (`universal-binary`) | Apple Silicon app thinning, handled by the separate `squeaky ub` command                                  |
+| **ShipIt**                                | ShipIt and Google Keystone updater caches                                                                 |
+| **App Caches** (`app-caches`)             | System-wide discovered application caches, classified by [safety tier](#-safety-tiers--cleaning-profiles) |
+| **Temp Files** (`tmp`)                    | Abandoned user-owned temp files with active-task-aware filtering                                          |
 
 ## ⚙️ Configuration
 
@@ -439,6 +454,7 @@ squeaky config doctor --input old-config.json --output new-config.json
 ### Configuration File Examples
 
 #### Current Runtime Config Shape
+
 ```json
 {
   "activeProfile": "balanced",
@@ -475,6 +491,7 @@ squeaky config doctor --input old-config.json --output new-config.json
 ```
 
 #### Legacy Migration Input (still accepted by `config doctor`)
+
 ```json
 {
   "tools": {
@@ -646,10 +663,11 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ## 🙏 Acknowledgments
 
 **Built with**:
-- *[Commander.js](https://github.com/tj/commander.js)* for CLI parsing
-- *[picocolors](https://github.com/alexeyraspopov/picocolors)* for puuurrrtty terminal output
-- *[Inquirer.js](https://github.com/SBoudrias/Inquirer.js)* for interactive prompts
-- *[Ora](https://github.com/sindresorhus/ora)* for elegant terminal spinners
+
+- _[Commander.js](https://github.com/tj/commander.js)_ for CLI parsing
+- _[picocolors](https://github.com/alexeyraspopov/picocolors)_ for puuurrrtty terminal output
+- _[Inquirer.js](https://github.com/SBoudrias/Inquirer.js)_ for interactive prompts
+- _[Ora](https://github.com/sindresorhus/ora)_ for elegant terminal spinners
 
 ## 📮 Support
 

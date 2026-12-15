@@ -5,6 +5,7 @@ import {
   CacheSelectionCriteria,
   CacheType,
   ClearResult,
+  ApprovedPaths,
 } from "../types";
 import { readdir, lstat, realpath, rm, stat, rename, mkdir } from "fs/promises";
 import * as os from "os";
@@ -280,6 +281,7 @@ export class AgentScratchCleaner extends BaseCleaner {
         ageInDays: Math.floor((now - r.newest) / DAY_MS),
         priority: "normal",
         safety: "manual",
+        held: true,
         matched: true,
         useCase: "experimental",
       });
@@ -418,6 +420,7 @@ export class AgentScratchCleaner extends BaseCleaner {
     cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
+    approvedPaths?: ApprovedPaths,
   ): Promise<ClearResult> {
     this.held = this.notCleared = 0;
     this.freedByVolume = {};
@@ -427,6 +430,7 @@ export class AgentScratchCleaner extends BaseCleaner {
       cacheInfo,
       protectedPaths,
       allowManualIds,
+      approvedPaths,
     );
     return this.account(r, dryRun);
   }

@@ -117,3 +117,98 @@ describe("watch doctor", () => {
     expect(by(none, "plist").level).toBe("fail");
   });
 });
+
+describe("watch doctor, P4 rows", () => {
+  const entry = (type: string, planId?: string) => ({ type, planId });
+  const audit = (
+    v: Partial<ReturnType<NonNullable<DoctorDeps["verifyAudit"]>>>,
+    size = 2048,
+  ): Partial<DoctorDeps> => ({
+    readAudit: async () => ({ text: "x", size }),
+    verifyAudit: () => ({ ok: true, entries: [], ...v }),
+  });
+  it("P3 callers without the new deps get no new rows", async () => {
+    const names = (await runDoctor(deps())).map((c) => c.name);
+    expect(names).not.toContain("audit chain");
+    expect(names).not.toContain("queue");
+    expect(names).not.toContain("agent home");
+  });
+  it("audit chain: ok, torn tail warns, broken fails, big warns, absent is ok", async () => {
+    const ok = by(
+      await runDoctor(deps(audit({ entries: [entry("approve")] }))),
+      "audit chain",
+    );
+    expect(ok).toMatchObject({ level: "ok", detail: "ok (1 entries, 2 KB)" });
+    expect(
+      by(await runDoctor(deps(audit({ tornTail: true }))), "audit chain").level,
+    ).toBe("warn");
+    const broken = by(
+      await runDoctor(deps(audit({ ok: false, brokenAt: 7 }))),
+      "audit chain",
+    );
+    expect(broken).toMatchObject({ level: "fail", detail: "BROKEN at seq 7" });
+    expect(
+      by(await runDoctor(deps(audit({}, 6 * 1024 * 1024))), "audit chain")
+        .level,
+    ).toBe("warn");
+    const none = await runDoctor(
+      deps({ ...audit({}), readAudit: async () => null }),
+    );
+    expect(by(none, "audit chain").level).toBe("ok");
+  });
+  it("run-start without a later run-end or run-incomplete is reported", async () => {
+    const r = await runDoctor(
+      deps(
+        audit({
+          entries: [
+            entry("run-start", "p1"),
+            entry("run-end", "p1"),
+            entry("run-start", "p2"),
+            entry("run-start", "p3"),
+            entry("run-incomplete", "p3"),
+          ],
+        }),
+      ),
+    );
+    const runs = r.filter((c) => c.name === "audit run");
+    expect(runs).toMatchObject([
+      { level: "warn", detail: "run-start without run-end: p2" },
+    ]);
+  });
+  it("queue: counts live and expired plans; garbage fails; absent is ok", async () => {
+    const now = Date.parse("2026-12-15T12:00:00Z");
+    const run = async (raw: string | null) =>
+      by(
+        await runDoctor(deps({ now: () => now, readQueue: async () => raw })),
+        "queue",
+      );
+    const plans = JSON.stringify({
+      version: 1,
+      plans: [
+        { expiresAt: "2026-12-16T00:00:00Z" },
+        { expiresAt: "2026-12-14T00:00:00Z" },
+      ],
+    });
+    expect(await run(plans)).toMatchObject({
+      level: "ok",
+      detail: "1 live, 1 expired plan(s)",
+    });
+    expect((await run("{nope")).level).toBe("fail");
+    expect((await run('{"plans":1}')).level).toBe("fail");
+    expect((await run(null)).level).toBe("ok");
+  });
+  it("agent home offline warns with the path", async () => {
+    const run = async (reachable: boolean) =>
+      by(
+        await runDoctor(
+          deps({ agentHome: async () => ({ path: "/b/.agent", reachable }) }),
+        ),
+        "agent home",
+      );
+    expect(await run(true)).toMatchObject({ level: "ok" });
+    expect(await run(false)).toMatchObject({
+      level: "warn",
+      detail: expect.stringContaining("/b/.agent: offline"),
+    });
+  });
+});

@@ -60,6 +60,7 @@ describe("agent-scratch", () => {
     const cats = await cleaner().getCacheCategories();
     const old = cats.find((c) => c.id === `agent-scratch:${ROOT}/old-run`);
     expect(old?.safety).toBe("manual");
+    expect(old?.held).toBe(true); // moved to trash: frees 0 now
     expect(old?.matched).toBe(true);
     expect(old?.size).toBeGreaterThan(0);
   });

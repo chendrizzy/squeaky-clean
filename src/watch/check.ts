@@ -22,6 +22,8 @@ import {
 } from "./volumes";
 import * as store from "./state";
 import type { DriveState, Estimate, WatchState } from "./state";
+import type { Plan, Queue } from "./types";
+import { readQueue } from "./queue";
 import {
   groupFor,
   NOTIFY_TITLE,
@@ -84,6 +86,8 @@ export interface CheckDeps {
     backend: NotifierBackend,
   ): Promise<{ ok: true } | { ok: false; error: string }>;
   store: StoreDeps;
+  /** read-only view of queue.json; absent or throwing = no plans */
+  readQueue?(paths: WatchPaths): Promise<Queue>;
   scan?: EstimateScanner;
   /** foreground only: creates the watch home and stamp files */
   ensureHome?(uuids: string[]): Promise<void>;
@@ -104,6 +108,8 @@ export function defaultCheckDeps(): CheckDeps {
     volumes: defaultVolumeDeps,
     post: (n, b) => postNotification(n, b),
     store,
+    // read only: a corrupt file is left for the writers (review, free) to rename
+    readQueue: (p) => readQueue(p, { dryRun: true }),
     ensureHome: (uuids) => ensureWatchHome(uuids, paths),
     stderr: (l) => process.stderr.write(l + "\n"),
   };
@@ -123,6 +129,8 @@ export interface DecideInput {
   stamps: Record<string, number | null>;
   now: number;
   uptimeSec: number;
+  /** frozen plans (read only); absent = none */
+  queue?: Queue;
 }
 
 export interface Edge {
@@ -136,6 +144,8 @@ export interface Decision {
   drives: Record<string, DriveState>;
   /** container primaries (first configured member) whose banner is due */
   notify: string[];
+  /** subset of notify: some member is level 2, so the banner says "Run: squeaky watch review" */
+  review: string[];
   /** primaries of mounted, low containers: estimate candidates */
   low: string[];
   edges: Edge[];
@@ -192,7 +202,13 @@ const blankDrive = (): DriveState => ({
 /** Groups configured drives by APFS container: one free figure, the strictest threshold, the lowest non-zero level. */
 export function decide(input: DecideInput): Decision {
   const { cfg, prev, now } = input;
-  const out: Decision = { drives: {}, notify: [], low: [], edges: [] };
+  const out: Decision = {
+    drives: {},
+    notify: [],
+    review: [],
+    low: [],
+    edges: [],
+  };
   const byUuid = new Map(
     input.mounted.filter((m) => m.uuid).map((m) => [m.uuid as string, m]),
   );
@@ -217,6 +233,12 @@ export function decide(input: DecideInput): Decision {
     );
     const levels = members.map((v) => v.level).filter((l) => l > 0);
     const level = levels.length ? Math.min(...levels) : 0;
+    const deferred = (input.queue?.plans ?? []).some(
+      (pl: Plan) =>
+        members.some((v) => v.id === pl.drive.uuid) &&
+        Date.parse(pl.expiresAt) > now &&
+        Date.parse(pl.deferredUntil ?? "") > now,
+    );
     const free = m ? (input.free[m.mount] ?? null) : null;
     const presence: DriveState["presence"] = m
       ? free === null
@@ -261,9 +283,12 @@ export function decide(input: DecideInput): Decision {
         cfg.notify !== "off" &&
         (last === null || now - last >= renotifyMs) &&
         !quiet &&
+        !deferred &&
         input.uptimeSec > BOOT_GRACE_SEC
-      )
+      ) {
         out.notify.push(primary.id);
+        if (members.some((v) => v.level === 2)) out.review.push(primary.id);
+      }
     }
 
     for (const v of members) {
@@ -302,12 +327,16 @@ export function fmtAge(ageMs: number): string {
 }
 
 /** One fixed template per case; an old estimate is shown with its age, never dropped. */
-export function estimateClause(e: Estimate | null, now: number): string {
+export function estimateClause(
+  e: Estimate | null,
+  now: number,
+  minBytes = GiB,
+): string {
   if (!e) return "Run squeaky watch check to measure what can be cleared.";
   const age = fmtAge(now - Date.parse(e.measuredAt));
   if (e.partial)
     return `At least ${fmtGiB(e.bytes)} can be cleared (partial scan, measured ${age} ago).`;
-  if (e.bytes < GiB)
+  if (e.bytes < minBytes)
     return "Nothing safe to free automatically; large items need a manual look.";
   return `About ${fmtGiB(e.bytes)} can be cleared (measured ${age} ago).`;
 }
@@ -323,8 +352,10 @@ export function noticeText(
   d: DriveState,
   label: string | undefined,
   now: number,
+  opts: { review?: boolean; minUsefulGiB?: number } = {},
 ): string {
-  return `${displayName(d, label)} has ${fmtGiB(d.freeBytes ?? 0)} free (minimum ${fmtGiB(d.thresholdBytes)}). ${estimateClause(d.estimate, now)} Run: squeaky watch status`;
+  const min = (opts.minUsefulGiB ?? 1) * GiB;
+  return `${displayName(d, label)} has ${fmtGiB(d.freeBytes ?? 0)} free (minimum ${fmtGiB(d.thresholdBytes)}). ${estimateClause(d.estimate, now, min)} Run: squeaky watch ${opts.review ? "review" : "status"}`;
 }
 
 export const CONFIG_NOTICE_TEXT =
@@ -459,6 +490,12 @@ async function tick(mode: CheckMode, deps: CheckDeps): Promise<CheckResult> {
       .catch((e: Error) => deps.stderr(`watch: watch home: ${e.message}`));
 
   const prev = await st.readState(paths, { dryRun: mode.dryRun, now });
+  let queue: Queue = { version: 1, plans: [] };
+  try {
+    queue = (await deps.readQueue?.(paths)) ?? queue;
+  } catch {
+    /* unreadable queue = no plan */
+  }
   const en = await enumerateVolumes(prev.volumeCache, deps.volumes);
   const wanted = new Set(ids);
   const free: Record<string, number | null> = {};
@@ -481,6 +518,7 @@ async function tick(mode: CheckMode, deps: CheckDeps): Promise<CheckResult> {
     stamps,
     now,
     uptimeSec: deps.uptimeSec(),
+    queue,
   });
   const state: WatchState = {
     ...prev,
@@ -505,7 +543,10 @@ async function tick(mode: CheckMode, deps: CheckDeps): Promise<CheckResult> {
   const labels = new Map(cfg.volumes.map((v) => [v.id, v.label]));
   const due = d.notify.map((id) => ({
     id,
-    message: noticeText(state.drives[id], labels.get(id), now),
+    message: noticeText(state.drives[id], labels.get(id), now, {
+      review: d.review.includes(id),
+      minUsefulGiB: cfg.defaults.minUsefulGiB,
+    }),
   }));
   res.drives = state.drives;
   if (mode.dryRun || mode.noNotify) {

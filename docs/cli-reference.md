@@ -20,6 +20,7 @@ Complete reference for all Squeaky Clean commands and options.
 These options are available for all commands:
 
 ### `-v, --verbose`
+
 Enable verbose output with detailed information about operations.
 
 ```bash
@@ -28,6 +29,7 @@ squeaky config --verbose
 ```
 
 ### `--no-color`
+
 Disable colored output (useful for CI/CD environments or terminals that don't support colors).
 
 ```bash
@@ -36,6 +38,7 @@ squeaky list --no-color
 ```
 
 ### `--help`
+
 Show help information for any command.
 
 ```bash
@@ -45,6 +48,7 @@ squeaky clean --help
 ```
 
 ### `--version`
+
 Display the current version of Squeaky Clean.
 
 ```bash
@@ -58,6 +62,7 @@ squeaky --version
 The CLI is the canonical terminal surface for the shared Squeaky Clean engine. The macOS Raycast extension uses the same published package for inspection, dry runs, and profile-based cleaning; see [Raycast Extension & Platform Notes](raycast-extension.md).
 
 ### Core Commands
+
 - [`config`](#squeaky-config) - Configuration management with interactive wizard
 - [`profile`](#squeaky-profile) - Show or set the active cleaning profile
 - [`clean`](#squeaky-clean) - Clean development caches
@@ -65,6 +70,7 @@ The CLI is the canonical terminal surface for the shared Squeaky Clean engine. T
 - [`sizes`](#squeaky-sizes) - Show cache sizes
 
 ### Utility Commands
+
 - [`doctor`](#squeaky-doctor) - Diagnose issues
 - [`auto`](#squeaky-auto) - Smart automatic cleaning
 - [`interactive`](#squeaky-interactive) - Interactive cache selection
@@ -90,6 +96,7 @@ squeaky config
 #### Options
 
 ##### `-i, --interactive`
+
 Launch the interactive configuration wizard with step-by-step setup.
 
 ```bash
@@ -98,12 +105,14 @@ squeaky config -i
 ```
 
 **Wizard Steps:**
+
 1. **📝 Output Preferences** - Verbose output, colors
 2. **🔒 Safety Settings** - Confirmation requirements
 3. **🔧 Tool Configuration** - Enable/disable tools by category
 4. **📋 Review & Apply** - Preview and confirm changes
 
 ##### `-p, --path`
+
 Show the location of the configuration file.
 
 ```bash
@@ -111,6 +120,7 @@ squeaky config --path
 ```
 
 ##### `-l, --list`
+
 List all available configuration options and commands.
 
 ```bash
@@ -120,13 +130,14 @@ squeaky config --list
 Includes auto-update status (enabled/disabled, interval, last check), safety settings, output preferences, and tool enablement by category.
 
 ##### `-g, --get <key>`
+
 Get a specific configuration value.
 
 ```bash
 # Get verbose setting
 squeaky config --get verbose
 
-# Get color setting  
+# Get color setting
 squeaky config --get colors
 
 # Get nested values
@@ -134,6 +145,7 @@ squeaky config --get output.verbose
 ```
 
 ##### `-s, --set <key=value>`
+
 Set a specific configuration value.
 
 ```bash
@@ -148,6 +160,7 @@ squeaky config --set verbose=false
 ```
 
 ##### `-e, --enable <tool...>`
+
 Enable one or more cache cleaner tools (space-separated).
 
 ```bash
@@ -159,6 +172,7 @@ squeaky config --enable xcode chrome universal-binary
 ```
 
 ##### `-d, --disable <tool...>`
+
 Disable one or more cache cleaner tools (space-separated).
 
 ```bash
@@ -170,6 +184,7 @@ squeaky config --disable chrome firefox
 ```
 
 ##### `-r, --reset`
+
 Reset configuration to default settings.
 
 ```bash
@@ -206,11 +221,11 @@ squeaky profile aggressive
 
 **Available Profiles:**
 
-| Profile | Tiers cleaned | Description |
-|---------|---------------|-------------|
-| `conservative` | safe | Only caches that are definitely safe to clean |
-| `balanced` (default) | safe, probably-safe | Safe caches plus regenerable ones that may cost a slower next launch |
-| `aggressive` | safe, probably-safe, caution | Everything except manual-confirmation items |
+| Profile              | Tiers cleaned                | Description                                                          |
+| -------------------- | ---------------------------- | -------------------------------------------------------------------- |
+| `conservative`       | safe                         | Only caches that are definitely safe to clean                        |
+| `balanced` (default) | safe, probably-safe          | Safe caches plus regenerable ones that may cost a slower next launch |
+| `aggressive`         | safe, probably-safe, caution | Everything except manual-confirmation items                          |
 
 The persisted profile applies to every `squeaky clean` run unless overridden per run with `clean --profile <name>` or `clean --safety <tiers>`.
 
@@ -233,6 +248,7 @@ squeaky clean --all
 #### Options
 
 ##### `-a, --all`
+
 Clean all configured caches (respects enable/disable settings). App thinning (`universal-binary`) is never part of `--all` or `--types`: it rewrites installed apps, so `clean` runs it only when `--include` names it. Use `squeaky ub` for thinning.
 
 ```bash
@@ -240,6 +256,7 @@ squeaky clean --all
 ```
 
 ##### `--group-by <hierarchy>`
+
 Group the app-caches breakdown by a single axis, an ordered comma-list hierarchy (e.g. `tier,kind,app`), or `none`. The breakdown nests one level per axis. Default is `tier → kind → app`. The tree is collapsed to a summary by default; add `-v` (or set `display.expand`) to expand, and `--summary` forces the collapsed view. Use `--json` for a machine-readable object. Configure defaults via `toolSettings.app-caches.display`.
 
 ```bash
@@ -251,11 +268,13 @@ squeaky clean --dry-run --json
 ```
 
 ##### `-t, --types <types>`
+
 Clean only specific cache types (comma-separated).
 
 **Available Types:**
+
 - `package-manager` - npm, yarn, pnpm, bun, pip
-- `build-tool` - webpack, vite, nx, turbo, flutter, gradle  
+- `build-tool` - webpack, vite, nx, turbo, flutter, gradle
 - `ide` - VS Code, Xcode, Android Studio, JetBrains
 - `browser` - Chrome, Firefox
 - `system` - Docker
@@ -272,6 +291,7 @@ squeaky clean --types package-manager,build-tool,ide,system
 ```
 
 ##### `-e, --exclude <tools>`
+
 Exclude specific tools from cleaning (comma-separated).
 
 ```bash
@@ -286,6 +306,7 @@ squeaky clean --types package-manager --exclude yarn
 ```
 
 ##### `--include <tools>`
+
 Clean only the listed tools (comma-separated). Overrides `--all` and `--exclude`. This is the only way `clean` runs `universal-binary`; its savings are reported as held in backups (released by the next squeaky run after 3 days, or now with `squeaky ub prune`), not as freed space.
 
 ```bash
@@ -297,6 +318,7 @@ squeaky clean --include npm,docker
 ```
 
 ##### `-d, --dry-run`
+
 Preview what would be cleaned without actually cleaning.
 
 ```bash
@@ -308,6 +330,7 @@ squeaky clean --types build-tool --dry-run
 ```
 
 ##### `-f, --force`
+
 Skip confirmation prompts (use with caution).
 
 ```bash
@@ -319,6 +342,7 @@ squeaky clean --types package-manager --force
 ```
 
 ##### `-s, --sizes`
+
 Show cache sizes before cleaning (slower but more informative).
 
 ```bash
@@ -331,9 +355,10 @@ squeaky clean --all --sizes --dry-run
 
 #### Granular Selection Options
 
-These options filter *which* cache categories get cleaned:
+These options filter _which_ cache categories get cleaned:
 
 ##### `--older-than <age>` / `--newer-than <age>`
+
 Filter by cache age (e.g., `7d`, `2w`, `1m`).
 
 ```bash
@@ -341,6 +366,7 @@ squeaky clean --older-than 7d
 ```
 
 ##### `--larger-than <size>` / `--smaller-than <size>`
+
 Filter by cache size (e.g., `100MB`, `1GB`).
 
 ```bash
@@ -348,12 +374,15 @@ squeaky clean --larger-than 500MB
 ```
 
 ##### `--use-case <case>`
+
 Target specific use cases: `development`, `testing`, `production`, `experimental`, `archived`.
 
 ##### `--priority <level>`
+
 Clean only the specified priority: `critical`, `important`, `normal`, `low`.
 
 ##### `--categories <ids>`
+
 Clean specific category IDs (comma-separated). Use `squeaky categories` to discover IDs.
 
 ```bash
@@ -362,6 +391,7 @@ squeaky clean --categories npm-logs,npm-metrics
 ```
 
 ##### `--sub-caches <cleaner:category,...>`
+
 Clean specific sub-caches within a cleaner.
 
 ```bash
@@ -372,14 +402,15 @@ squeaky clean --sub-caches xcode:DerivedData,npm:logs
 
 Every cache category carries one of four safety tiers:
 
-| Tier | Meaning |
-|------|---------|
-| `safe` | Regenerated transparently; no observable downside to cleaning |
-| `probably-safe` | Regenerable; apps may start slower or re-download data once |
-| `caution` | May lose useful state (offline content, large re-downloads) or upset running apps |
-| `manual` | User-data adjacent; requires explicit per-item confirmation, never cleaned implicitly |
+| Tier            | Meaning                                                                               |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `safe`          | Regenerated transparently; no observable downside to cleaning                         |
+| `probably-safe` | Regenerable; apps may start slower or re-download data once                           |
+| `caution`       | May lose useful state (offline content, large re-downloads) or upset running apps     |
+| `manual`        | User-data adjacent; requires explicit per-item confirmation, never cleaned implicitly |
 
 ##### `--profile <name>`
+
 Cleaning profile to apply for this run: `conservative`, `balanced`, or `aggressive`. Overrides the persisted profile (see [`squeaky profile`](#squeaky-profile)).
 
 ```bash
@@ -387,6 +418,7 @@ squeaky clean --all --profile conservative
 ```
 
 ##### `--safety <tiers>`
+
 Comma-separated safety tiers to clean (`safe`, `probably-safe`, `caution`, `manual`). Overrides `--profile` and the persisted profile.
 
 ```bash
@@ -394,6 +426,7 @@ squeaky clean --all --safety safe,caution
 ```
 
 ##### `--allow-manual <ids>`
+
 Comma-separated category IDs consenting to manual-tier cleaning.
 
 Manual-tier categories are **never cleaned implicitly**: no profile includes them, and `--force` cannot bypass the consent gate. Consent per category interactively when prompted, or pass IDs explicitly:
@@ -423,6 +456,7 @@ squeaky ls
 #### Options
 
 ##### `-s, --sizes`
+
 Include cache sizes (slower due to directory scanning).
 
 ```bash
@@ -431,6 +465,7 @@ squeaky ls -s
 ```
 
 ##### `-t, --type <type>`
+
 Filter by specific cache type.
 
 ```bash
@@ -455,6 +490,7 @@ squeaky sizes
 #### Options
 
 ##### `-t, --type <type>`
+
 Filter by specific cache type.
 
 ```bash
@@ -462,6 +498,7 @@ squeaky sizes --type package-manager
 ```
 
 ##### `--json`
+
 Output sizes in JSON format (useful for scripting).
 
 ```bash
@@ -485,6 +522,7 @@ squeaky dr
 ```
 
 **Checks performed:**
+
 - Tool detection and availability
 - Cache directory accessibility
 - Permission issues
@@ -504,6 +542,7 @@ squeaky auto
 #### Options
 
 ##### `-s, --safe`
+
 Only clean caches that are definitely safe to clear.
 
 ```bash
@@ -511,6 +550,7 @@ squeaky auto --safe
 ```
 
 ##### `-a, --aggressive`
+
 Include more cache types in automatic cleaning.
 
 ```bash
@@ -533,6 +573,7 @@ squeaky i
 #### Options
 
 ##### `-v, --verbose`
+
 Enable verbose output during interactive mode.
 
 ```bash
@@ -540,6 +581,7 @@ squeaky interactive --verbose
 ```
 
 **Features:**
+
 - Visual cache selection
 - Size information
 - Category-based organization
@@ -565,12 +607,15 @@ squeaky update --auto-on
 #### Options
 
 ##### `-c, --check`
+
 Only check for updates without installing.
 
 ##### `--auto-on`
+
 Enable automatic update checks on startup. (aliases: `--enable-auto`, `--enable-auto-update`)
 
 ##### `--auto-off`
+
 Disable automatic update checks. (aliases: `--disable-auto`, `--disable-auto-update`)
 
 ---
@@ -595,27 +640,31 @@ squeaky ub --dry-run
 #### Options
 
 ##### `-a, --all`
+
 Thin all detected Universal Binaries without prompting.
 
 ##### `-l, --list`
+
 List Universal Binaries without thinning.
 
 ##### `-d, --dry-run`
+
 Show what would be thinned without making changes.
 
 ##### `-f, --force`
+
 Skip confirmation prompts when thinning.
 
 ### `squeaky watch`
 
-Watch free space on each chosen drive and post a notification when one is under its minimum. macOS only: on other platforms every subcommand prints "squeaky watch is macOS-only for now" and exits 1. **It never cleans:** the only scan is a dry run, run in the foreground, that measures how much could be cleared.
+Watch free space on each chosen drive and post a notification when one is under its minimum. macOS only: on other platforms every subcommand prints "squeaky watch is macOS-only for now" and exits 1. **The agent never cleans:** deletes happen only in `squeaky watch review`, which you run and approve yourself in your own terminal (level 2).
 
 The LaunchAgent `com.squeaky-clean.watch` runs `squeaky watch check --background` every 5 minutes and when a drive mounts. A background tick only reads free space (no scan, no network update check). A drive is low when free space is under its minimum, and ok again only when it is 10 % above it. A low drive gets one banner, then at most one more every 24 hours; banners due in quiet hours (default 23:00-08:00) are sent after them, and none in the first 10 minutes after boot. Drives in one APFS container share one free figure and one banner, using the strictest minimum.
 
 The global `--json` works with `status`, `check` and `doctor`.
 
 ```bash
-squeaky watch setup   [--drive <uuid|name>=<GiB>]... [--level 0|1] [--notify banner|off]
+squeaky watch setup   [--drive <uuid|name>=<GiB>]... [--level 0|1|2] [--notify banner|off]
                       [--quiet-hours 23:00-08:00|none] [--exclude <drive>:<cleaner>]...
                       [--yes] [--no-install] [--print-plist]
 squeaky watch status
@@ -625,13 +674,17 @@ squeaky watch uninstall [--purge]
 squeaky watch doctor
 squeaky watch pause   [--for 1h|8h|1d|7d]
 squeaky watch resume
+squeaky watch review  [planId] [--dry-run]
+squeaky watch defer   <planId> [--for 1h|4h|1d|7d]
+squeaky free          --need <size> [--volume <path>] [--timeout <s>] [--json]
 ```
 
 #### `setup`
+
 Lists the mounted drives (and configured drives that are offline), asks for each drive's minimum free space in GiB, sends a test notification and asks "Did you see it?" (trying `terminal-notifier`, then `osascript`), shows which drives would alert now, then saves `diskWatch` in the config and installs the agent. The minimum is the `df` figure, lower than Finder's "available" (which counts purgeable space). Pre-filled minimums: 15 GiB for the internal drive, 50 GiB for a drive named CHENDRIX, 100 GiB for one named BOLT, and 5 % of the size (between 10 and 50 GiB) for any other drive.
 
 - `--drive <uuid|name>=<GiB>` - minimum for one drive (repeatable).
-- `--level 0|1` - 0 watches without notifying; 1 notifies (default).
+- `--level 0|1|2` - 0 watches without notifying; 1 notifies (default for `--yes`); 2 "ask first": the banner says `Run: squeaky watch review`. The wizard asks once for drives that have no level yet and offers "Ask first" first; drives already configured keep their level.
 - `--notify banner|off` - `off` records state but posts nothing.
 - `--quiet-hours HH:MM-HH:MM|none` - hold banners in this window.
 - `--exclude <drive>:<cleaner>` - leave a cleaner out of that drive's estimate (repeatable). Cleaners: `app-caches`, `tmp`, `go-build`, `node-gyp`, `jetbrains`, `project-artifacts`, `agent-scratch`.
@@ -640,18 +693,67 @@ Lists the mounted drives (and configured drives that are offline), asks for each
 - `--print-plist` - print the LaunchAgent plist.
 
 #### `status`
-One row per watched drive: name, short id, mounted or offline, free, minimum, ok/low, level, the estimate and its age, last and next allowed notification. The header shows whether the agent is loaded (or broken, with its last exit code), any pause, whether a clean is running, the notifier and the watch home. A low drive whose estimate is older than 24 hours is measured again (a dry run). `status` never posts a notification.
+
+One row per watched drive: name, short id, mounted or offline, free, minimum, ok/low, level, the estimate and its age, last and next allowed notification. The header shows whether the agent is loaded (or broken, with its last exit code), any pause, whether a clean is running, the notifier and the watch home. A low drive whose estimate is older than 24 hours is measured again (a dry run). For a level-2 drive (`level ask`) it also shows the plan (ready and needs-a-look bytes, age, expiry, or who deferred it until when), the last `free --need`, and the last review run with its free-space change. `status` never posts a notification.
 
 #### `check`
+
 Checks every watched drive now, posts any notification that is due and measures low drives whose estimate is older than 24 hours. `--background` is the agent's tick (no scan). `--dry-run` prints the decision and writes and posts nothing.
 
 #### `install` / `uninstall`
+
 `install` writes `~/Library/LaunchAgents/com.squeaky-clean.watch.plist` and loads it with `launchctl bootstrap`. It needs a logged-in desktop session (not SSH), and node and squeaky-clean on the internal drive (the Homebrew `opt` paths survive `brew upgrade`). `uninstall` unloads and removes the plist and sets `diskWatch.enabled` to false; config and history are kept. `--purge` also removes the watch home. **Run `squeaky watch uninstall` before `brew uninstall squeaky-clean`.**
 
 #### `doctor`
-Read-only checks: config, plist and `plutil -lint`, agent loaded and its last exit code, node and cli.js present and on the internal drive, Homebrew version, watch home (`~/Library/Application Support/squeaky-clean-watch`, mode 700), log folder (`~/Library/Logs/squeaky-clean`), the saved notifier and log sizes. Exits 1 when a check fails.
+
+Read-only checks: config, plist and `plutil -lint`, agent loaded and its last exit code, node and cli.js present and on the internal drive, Homebrew version, watch home (`~/Library/Application Support/squeaky-clean-watch`, mode 700), log folder (`~/Library/Logs/squeaky-clean`), the saved notifier, log sizes, the `audit.jsonl` chain (and any run that started without ending), `queue.json`, and whether the agent home that `review` needs is reachable. Exits 1 when a check fails.
+
+Config keys added with level 2: `diskWatch.defaults.snoozeHours` (default 4, 1-168: the default defer length and the cap for a defer made without a terminal) and `diskWatch.defaults.minUsefulGiB` (default 1: below this no plan is queued). Downgrading to a release without level 2 is not supported.
+
+#### `review`
+
+Approves deletes for a level-2 drive. Only you, in your own terminal:
+
+1. It refuses when any parent process is `script`, `expect`, `unbuffer`, `python*` or a coding agent (`claude`, `codex`), and when `/dev/tty` cannot be opened. Answers are read from `/dev/tty`, never from stdin. There is no `--yes` and no `--force`. Each prompt times out after 10 minutes.
+2. It picks the plan (the `planId` argument, the only plan, or a list) or, for a low level-2 drive with none, scans it read only and queues a plan. A plan lists the allowlisted cache folders on that drive with their tier and size; it expires after 24 hours.
+3. It shows a summary by cleaner and tier, the 15 biggest items and how many folders were not offered.
+4. Choose **Approve all ready**, **Pick** (groups, ready ones pre-ticked; expand a group for single items, 50 rows at most), **Defer** (1h / snoozeHours / 1d / 7d) or **Cancel**.
+5. Confirm: `y` when only ready items are ticked; type the drive name when a caution or manual item is ticked (3 tries).
+6. Only then it takes `agent.lock` (shared with `clean`, `auto` and UB thinning; it lives in the agent home, so BOLT must be mounted) and `queue.lock`, checks that the plan and the drive are unchanged, and deletes. Before each cleaner's batch it rescans that cleaner, drops items whose tier or folders changed, re-checks the drive's identity and every path's realpath, and deletes only the approved paths.
+7. It prints folders cleared, not cleared, dropped as changed and not reached, and free space before and after. Exit 0 when the pass finished, 1 when it stopped early.
+
+`--dry-run` stops after the confirmation and prints what would be deleted. It writes nothing (no plan, no audit line).
+
+Every approval, defer and batch is appended to `audit.jsonl` in the watch home: one JSON line each, chained by sha256 (`watch doctor` checks the chain). The chain detects edits; it does not stop a same-user process from rewriting the whole file.
+
+#### `defer`
+
+Holds a plan's banner until the time given. `watch defer` cannot tell you from a script or agent, so it is always capped: the length at `snoozeHours`, and a third `watch defer` in a row is refused (exit 3, "defer again from your own terminal"). For a longer defer use Defer in `watch review`, which is not capped and resets the count. `status` shows "deferred by cli" or "deferred by tty".
+
+#### `squeaky free`
+
+For coding agents that need disk space. It never deletes, approves, opens `/dev/tty` or posts a notification.
+
+```bash
+squeaky free --need 20GiB [--volume <path>] [--timeout 90] [--json]
+```
+
+- `--need` - binary units: `20GiB` = `20GB` = 20 × 1024³ bytes; `1TiB` works too.
+- `--volume` - a path on the drive (default: the current folder).
+- `--timeout` - seconds for the whole run (default 90).
+
+| Exit | `status`           | Meaning                                                                                                                                                                                     |
+| ---- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `enough`           | the drive already has `need` free                                                                                                                                                           |
+| 2    | `pending-approval` | a plan is queued; ask the owner to run `squeaky watch review`, then run `free` again with the same `--need`. Has `canFree`, `needsLook`, `shortfall` and a per-cleaner summary              |
+| 2    | `deferred`         | the owner deferred this drive until `deferredUntil`                                                                                                                                         |
+| 3    | `cannot-free`      | not now; `reason` is one of `not-watched`, `level-0`, `level-1`, `queue-busy`, `agent-busy`, `scan-timeout`, `below-minimum`, `cannot-free`, and `retry` says whether trying later can help |
+| 1    | `error`            | bad `--need`, invalid config, or not macOS                                                                                                                                                  |
+
+Without a terminal on stdout the output has sizes per cleaner and tier only: no paths and no category ids (`--json` too). A live plan is reused without a rescan.
 
 #### `pause` / `resume`
+
 `pause` stops notifications until `resume`, or for `--for` (`1h`, `8h`, `1d`, `7d`, or any `<n>h` / `<n>d`). Setting `SQUEAKY_WATCH_OFF=1` in the agent's environment also stops it.
 
 ---

@@ -567,7 +567,10 @@ watch
     "minimum free for a drive (uuid or name), repeatable",
     collect,
   )
-  .option("--level <0|1>", "0 = watched only, 1 = notify (default 1)")
+  .option(
+    "--level <0|1|2>",
+    "0 = watched only, 1 = notify (default 1), 2 = ask first (approve in watch review)",
+  )
   .option("--notify <banner|off>", "how to be told")
   .option("--quiet-hours <HH:MM-HH:MM|none>", "hold banners in this window")
   .option(
@@ -664,6 +667,59 @@ watch
     }),
   );
 
+watch
+  .command("review [planId]")
+  .description(
+    "review a drive's plan and approve deletes (your own terminal only)",
+  )
+  .option(
+    "--dry-run",
+    "show and confirm, then print what would go; write nothing",
+  )
+  .action(
+    watchAction("review the plan", async (cmd) => {
+      const { watchReviewCommand } = await import("./commands/watch");
+      return watchReviewCommand(cmd.args[0], cmd.opts());
+    }),
+  );
+
+watch
+  .command("defer <planId>")
+  .description("hold a plan's banner (capped at snoozeHours, 2 in a row)")
+  .option("--for <1h|4h|1d|7d>", "how long (default: snoozeHours)")
+  .action(
+    watchAction("defer the plan", async (cmd) => {
+      const { watchDeferCommand } = await import("./commands/watch");
+      return watchDeferCommand(cmd.args[0], cmd.opts());
+    }),
+  );
+
+// Agent-facing: report and queue a plan; never approves or deletes. Exit 0 enough, 2 pending, 3 not now.
+program
+  .command("free")
+  .description(
+    "ask for free space on a level-2 drive: reports and queues a plan for the owner to review (macOS)",
+  )
+  .requiredOption("--need <size>", "space needed, e.g. 20GiB")
+  .option(
+    "--volume <path>",
+    "a path on the drive (default: the current folder)",
+  )
+  .option("--timeout <s>", "give up after this many seconds (default 90)")
+  .action(async (_opts: unknown, cmd: Command) => {
+    let code = 1;
+    try {
+      const { freeCommand } = await import("./commands/free");
+      code = await freeCommand(cmd.optsWithGlobals());
+    } catch (error) {
+      printError(
+        `Failed to check free space: ${printable(error instanceof Error ? error.message : String(error))}`,
+      );
+    }
+    // a timed-out scan must not keep the process alive
+    process.exit(code);
+  });
+
 // Interactive command - guided cache cleaning
 program
   .command("interactive")
@@ -735,6 +791,8 @@ Examples:
   $ squeaky ub                       # Interactive binary thinning
   $ squeaky watch setup              # Notify when a drive runs low (macOS)
   $ squeaky watch status             # Free space, minimums and estimates
+  $ squeaky watch review             # Approve a drive's plan (level 2, your terminal)
+  $ squeaky free --need 20GiB        # Agents: ask for space (exit 0/2/3)
   $ squeaky update                   # Check for and install updates
   $ squeaky update --check           # Only check for updates
   $ squeaky update --auto-on          # Re-enable background update checks
