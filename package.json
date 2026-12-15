@@ -136,6 +136,9 @@
     "fsevents@2.3.3": true
   },
   "volta": {
-    "node": "24.19.0"
+    "node": "24.22.1"
+  },
+  "overrides": {
+    "tinypool": "^2.1.2"
   }
 }
