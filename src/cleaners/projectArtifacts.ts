@@ -114,8 +114,9 @@ export function projectArtifactRoots(): string[] {
 }
 
 function isUnder(p: string, prefix: string): boolean {
+  const rel = path.relative(prefix, p);
   return (
-    p === prefix || p.startsWith(prefix.endsWith("/") ? prefix : prefix + "/")
+    rel === "" || (rel.split(path.sep)[0] !== ".." && !path.isAbsolute(rel))
   );
 }
 
@@ -138,7 +139,9 @@ export function tierFor(
   clockComplete: boolean,
 ): SafetyTier {
   if (path.basename(artifactPath) === ".venv") return "caution";
-  if (artifactPath.includes("/.claude/worktrees/")) return "caution";
+  const segs = artifactPath.split(/[\\/]+/);
+  if (segs.some((s, i) => s === ".claude" && segs[i + 1] === "worktrees"))
+    return "caution";
   if (!clockComplete) return "caution";
   if (idleDays >= 90) return "safe";
   if (idleDays >= 30) return "probably-safe";
@@ -352,7 +355,8 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
         return { newest, complete: false };
       }
       nodes += entries.length;
-      if (nodes > (this.opts.innerBudget ?? INNER_BUDGET)) return { newest, complete: false };
+      if (nodes > (this.opts.innerBudget ?? INNER_BUDGET))
+        return { newest, complete: false };
       for (const e of entries) {
         const p = path.join(d, String(e.name));
         try {
@@ -432,25 +436,29 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
 
   /** Build-tool processes and every path they hold (cwd included); null when lsof cannot answer. */
   private async buildToolHolders(): Promise<Holder[] | null> {
+    if (process.platform === "win32") return null; // no lsof: list, never delete
     const args = ["+c", "0", "-n", "-P", "-w", "-F", "pcn"];
     for (const t of BUILD_TOOLS) args.push("-c", t);
     try {
-      const r = await this.run("/usr/sbin/lsof", args, LSOF_TIMEOUT);
-      // lsof exits 1 with no output when no process matches; anything else non-zero is a failure.
-      if (
-        r.code !== 0 &&
-        !(r.code === 1 && !r.stdout.trim() && !r.stderr.trim())
-      )
-        return null;
+      const r = await this.run("lsof", args, LSOF_TIMEOUT);
+      // lsof exits 1 whenever any -c name matched nothing (normal here); -w mutes
+      // warnings, so any stderr text or a higher code is a real failure.
+      if (r.code > 1 || r.stderr.trim()) return null;
       const out: Holder[] = [];
+      const self: Holder = { cmd: "", names: [] }; // our own node process is not a build
       for (const line of r.stdout.split("\n")) {
-        if (line.startsWith("p")) out.push({ cmd: "", names: [] });
+        if (line.startsWith("p"))
+          out.push(
+            Number(line.slice(1)) === process.pid
+              ? self
+              : { cmd: "", names: [] },
+          );
         else if (line.startsWith("c") && out.length)
           out[out.length - 1].cmd = line.slice(1);
         else if (line.startsWith("n") && out.length)
           out[out.length - 1].names.push(line.slice(1));
       }
-      return out;
+      return out.filter((h) => h !== self);
     } catch (e) {
       printVerbose(
         `project-artifacts: lsof failed (${(e as Error).message}); skipping deletes`,
@@ -496,7 +504,8 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
         scope = top;
         const ls = await this.run(
           "git",
-          ["-C", top, "ls-files", "--", p],
+          // relative to the project dir, so a symlinked parent (/var -> /private/var) cannot misplace it
+          ["-C", meta.projectDir, "ls-files", "--", path.basename(p)],
           GIT_TIMEOUT,
         );
         if (ls.code !== 0) return this.skip(p, "git ls-files failed");
