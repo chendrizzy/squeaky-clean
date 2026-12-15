@@ -283,6 +283,25 @@ describe("runCheck", () => {
     );
   });
 
+  it("noNotify (status) saves state and the estimate but posts nothing and keeps the throttle", async () => {
+    const a = setup();
+    const scan = vi.fn(async () => ({
+      INT: { bytes: 9 * GiB, partial: false },
+    }));
+    const r = await runCheck(
+      { background: false, dryRun: false, noNotify: true },
+      { ...a.deps, scan },
+    );
+    expect(r.notices).toMatchObject([{ id: "INT", posted: false }]);
+    expect(a.post).not.toHaveBeenCalled();
+    expect(a.mem.s.state?.drives.INT.estimate?.bytes).toBe(9 * GiB);
+    expect(a.mem.s.state?.drives.INT.lastNotifiedAt).toBeNull();
+    expect(Object.keys(a.mem.s.stamps)).toEqual([]);
+    // the next background tick still posts
+    await runCheck(bg, a.deps);
+    expect(a.post).toHaveBeenCalledTimes(1);
+  });
+
   it("--dry-run writes nothing and notifies nothing", async () => {
     const a = setup();
     const r = await runCheck({ background: true, dryRun: true }, a.deps);

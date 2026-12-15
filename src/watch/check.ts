@@ -41,6 +41,8 @@ const DEADLINE_MS = 20_000;
 export interface CheckMode {
   background: boolean;
   dryRun: boolean;
+  /** `status`: write state and estimates, but post nothing and leave every throttle alone */
+  noNotify?: boolean;
 }
 
 /** One low drive to measure; the scanner counts only bytes on that drive. */
@@ -506,7 +508,16 @@ async function tick(mode: CheckMode, deps: CheckDeps): Promise<CheckResult> {
     message: noticeText(state.drives[id], labels.get(id), now),
   }));
   res.drives = state.drives;
-  if (mode.dryRun) {
+  if (mode.dryRun || mode.noNotify) {
+    if (mode.noNotify && !mode.dryRun) {
+      try {
+        await st.writeStateAtomic(paths, state);
+        res.stateWritten = true;
+      } catch (e) {
+        ev({ type: "state-write-failed", error: (e as Error).message });
+      }
+      await flush();
+    }
     res.notices = due.map((n) => ({ ...n, posted: false }));
     return res;
   }

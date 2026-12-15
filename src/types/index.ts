@@ -304,6 +304,9 @@ export interface UserConfig {
     checkIntervalHours?: number; // hours between checks (default: 24)
     lastCheck?: string; // ISO date string of last check
   };
+
+  // Disk watch (squeaky watch): per-drive minimum free space, notify only
+  diskWatch?: import("../watch/config").DiskWatchConfig;
 }
 
 export interface CleanerModule {

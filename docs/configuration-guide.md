@@ -7,6 +7,7 @@ Complete guide to configuring Squeaky Clean for your development environment.
 - [Quick Start](#quick-start)
 - [Interactive Configuration Wizard](#interactive-configuration-wizard)
 - [Command-Line Configuration](#command-line-configuration)
+- [Disk Watch (`diskWatch`)](#disk-watch-diskwatch)
 - [Cleaning Profiles & Safety Tiers](#cleaning-profiles--safety-tiers)
 - [Configuration File Reference](#configuration-file-reference)
 - [Best Practices](#best-practices)
@@ -267,6 +268,38 @@ Two cleaners are inert until you give them folders in `config.json`; with no `ro
 
 - **`project-artifacts.roots`** - project folders to scan for `target`, `node_modules`, `.venv`, `.next` and `.turbo` (only beside their manifest or lockfile). An artifact is deleted only when git ignores it and does not track it, no process has the repo as its cwd or maps a binary from it, and its project has been idle (no edited source file, anywhere in the project) for the tier's number of days. Outside a git repo nothing is deleted. A symlinked root is followed once, at the root.
 - **`agent-scratch.roots`** - folders whose idle children (14 days) are moved to `<volume>/.squeaky-trash/<date>`; a second approval purges the trash after `trashDays` (1-2, default 2). `activeNames` are never moved. Setting any root also lets `clean` delete per-session files older than 14 days in `~/.claude/{shell-snapshots,debug,session-env,paste-cache}`.
+
+---
+
+## Disk Watch (`diskWatch`)
+
+`squeaky watch setup` writes this block; you can also edit it by hand (macOS only; see `squeaky watch` in the [CLI reference](cli-reference.md#squeaky-watch)). The watch only notifies; it never cleans.
+
+```json
+"diskWatch": {
+  "enabled": true,
+  "notify": "banner",
+  "notifier": "osascript",
+  "quietHours": { "start": "23:00", "end": "08:00" },
+  "defaults": { "renotifyHours": 24, "rearmMarginPct": 10 },
+  "volumes": [
+    { "id": "<VolumeUUID>", "label": "Macintosh HD", "thresholdGiB": 15, "level": 1, "excludeCleaners": [] }
+  ]
+}
+```
+
+- **`enabled`** - `false` stops every check (setup sets `true`; `uninstall` sets `false`).
+- **`notify`** - `banner` or `off` (`off` keeps state for `status` but posts nothing).
+- **`notifier`** - `terminal-notifier` or `osascript`, chosen in setup after you saw the test banner. The agent uses only this one and never falls back to another app.
+- **`quietHours`** - banners due in this window wait until it ends; `null` for none.
+- **`defaults.renotifyHours`** - hours between banners for a drive that stays low (default 24).
+- **`defaults.rearmMarginPct`** - a low drive counts as ok again only this far above its minimum (default 10).
+- **`volumes[].id`** - the drive's `VolumeUUID` (from `diskutil info`), so renaming a drive or changing its mount path is safe.
+- **`volumes[].thresholdGiB`** - minimum free space; without it, 5 % of the drive's size, between 10 and 50 GiB.
+- **`volumes[].level`** - `0` watched only, `1` notify. Higher levels are rejected.
+- **`volumes[].excludeCleaners`** - cleaners left out of the drive's estimate. The estimate counts only these cleaners, and only their `safe` and `probably-safe` bytes on that drive: `app-caches`, `tmp`, `go-build`, `node-gyp`, `jetbrains`, `project-artifacts`, `agent-scratch`. Project roots are the `toolSettings` roots above.
+
+An invalid block makes every `watch` command refuse to act; the agent then posts "config invalid, run squeaky watch doctor" at most once a day. Unknown keys are kept.
 
 ---
 
