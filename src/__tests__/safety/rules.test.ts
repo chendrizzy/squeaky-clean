@@ -248,3 +248,21 @@ describe("getDiscoveryRoots", () => {
     expect(roots.every((r) => r.startsWith("/"))).toBe(true);
   });
 });
+
+describe("classifyCachePath matched flag", () => {
+  it("is false for an unmatched path (probably-safe fallback)", () => {
+    const r = classifyCachePath(
+      `${H}/Library/Application Support/SomeUnknownApp/Cache`,
+    );
+    expect(r.verdict).toBe("probably-safe");
+    expect(r.matched).toBe(false);
+  });
+  it("is true for a path an explicit rule decides", () => {
+    expect(classifyCachePath(`${H}/Library/Caches/CloudKit`).matched).toBe(
+      true,
+    );
+    expect(classifyCachePath(`${H}/Library/Caches/Homebrew`).matched).toBe(
+      true,
+    );
+  });
+});

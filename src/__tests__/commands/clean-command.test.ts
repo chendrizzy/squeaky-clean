@@ -26,6 +26,12 @@ vi.mock("../../cleaners/index.js", async (importOriginal) => {
   };
 });
 
+// Real lock needs real fs/ps (covered in os/clean-lock.test.ts); here only the call contract.
+const { lockMock } = vi.hoisted(() => ({
+  lockMock: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+}));
+vi.mock("../../ub/cleanLock.js", () => ({ withCleanLock: lockMock }));
+
 const originalStdinIsTTY = process.stdin.isTTY;
 const originalStdoutIsTTY = process.stdout.isTTY;
 
@@ -128,6 +134,21 @@ describe("clean command", () => {
       ["xcode", ["DerivedData"]],
       ["npm", ["logs"]],
     ]);
+  });
+
+  it("takes the agent lock for a real clean but not for --dry-run", async () => {
+    const { cleanCommand } = await import("../../commands/clean.js");
+    await cleanCommand({ dryRun: true });
+    expect(lockMock).not.toHaveBeenCalled();
+    await cleanCommand({});
+    expect(lockMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to clean when the agent lock is busy", async () => {
+    const { cleanCommand } = await import("../../commands/clean.js");
+    lockMock.mockRejectedValueOnce(new Error("agent busy: held"));
+    await expect(cleanCommand({})).rejects.toThrow(/agent busy/);
+    expect(cacheManager.cleanAllCaches).not.toHaveBeenCalled();
   });
 
   it("prints freed bytes grouped by physical volume", async () => {

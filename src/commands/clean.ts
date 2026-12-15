@@ -8,6 +8,7 @@ import {
   SafetyTier,
   AppCacheGroupAxis,
 } from "../types";
+import { withCleanLock } from "../ub/cleanLock";
 import {
   printInfo,
   printSuccess,
@@ -632,15 +633,17 @@ export async function cleanCommand(options: CommandOptions): Promise<void> {
             : "Scanning selected caches...",
         );
       }
-      results = await cacheManager.cleanAllCaches({
-        dryRun,
-        types,
-        exclude,
-        include,
-        subCachesToClear,
-        criteria,
-        showProgress: Boolean(process.stdout.isTTY),
-      });
+      const run = () =>
+        cacheManager.cleanAllCaches({
+          dryRun,
+          types,
+          exclude,
+          include,
+          subCachesToClear,
+          criteria,
+          showProgress: Boolean(process.stdout.isTTY),
+        });
+      results = dryRun ? await run() : await withCleanLock(run);
     } catch (error) {
       printError(
         dryRun ? "Failed to analyze caches" : "Failed to clean caches",

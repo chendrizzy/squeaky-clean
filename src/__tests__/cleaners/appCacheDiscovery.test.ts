@@ -186,6 +186,69 @@ describe("AppCacheDiscoveryCleaner", () => {
     });
   });
 
+  // Relocated homes (2026-12-09): ~/Library/Application Support/<App> is
+  // often a symlink to an external drive. readdir's Dirent.isDirectory() is
+  // false for a symlink, so those apps' caches were never discovered.
+  describe("symlinked app dirs (relocated home)", () => {
+    const EXT = "/Volumes/EXT/home";
+
+    it("discovers caches under an App Support dir that is a symlink", async () => {
+      vol.mkdirSync(`${EXT}/LinkedApp/Cache`, { recursive: true });
+      vol.writeFileSync(`${EXT}/LinkedApp/Cache/f`, "x");
+      vol.symlinkSync(
+        `${EXT}/LinkedApp`,
+        `${H}/Library/Application Support/LinkedApp`,
+      );
+
+      const ids = (
+        await new AppCacheDiscoveryCleaner().getCacheCategories()
+      ).map((c) => c.id);
+      expect(ids).toContain("app-caches:app-support/linkedapp/cache");
+    });
+
+    it("counts two candidates that resolve to the same dir only once", async () => {
+      vol.mkdirSync(`${EXT}/Shared/Cache`, { recursive: true });
+      vol.writeFileSync(`${EXT}/Shared/Cache/f`, "x");
+      vol.symlinkSync(
+        `${EXT}/Shared`,
+        `${H}/Library/Application Support/AliasA`,
+      );
+      vol.symlinkSync(
+        `${EXT}/Shared`,
+        `${H}/Library/Application Support/AliasB`,
+      );
+
+      const sharedCats = (
+        await new AppCacheDiscoveryCleaner().getCacheCategories()
+      ).filter((c) => /alias[ab]\/cache$/.test(c.id));
+      expect(sharedCats).toHaveLength(1);
+    });
+
+    it("never offers a symlink as a wholesale cache candidate", async () => {
+      vol.mkdirSync(`${EXT}/Documents`, { recursive: true });
+      vol.writeFileSync(`${EXT}/Documents/thesis.doc`, "x");
+      vol.symlinkSync(`${EXT}/Documents`, `${H}/Library/Caches/docs-link`);
+
+      const ids = (
+        await new AppCacheDiscoveryCleaner().getCacheCategories()
+      ).map((c) => c.id);
+      expect(ids).not.toContain("app-caches:library-caches/docs-link");
+    });
+
+    it("skips a symlink that points at a file or nowhere", async () => {
+      vol.mkdirSync(EXT, { recursive: true });
+      vol.writeFileSync(`${EXT}/afile`, "x");
+      vol.symlinkSync(`${EXT}/afile`, `${H}/Library/Caches/file-link`);
+      vol.symlinkSync(`${EXT}/missing`, `${H}/Library/Caches/dangling`);
+
+      const ids = (
+        await new AppCacheDiscoveryCleaner().getCacheCategories()
+      ).map((c) => c.id);
+      expect(ids).not.toContain("app-caches:library-caches/file-link");
+      expect(ids).not.toContain("app-caches:library-caches/dangling");
+    });
+  });
+
   describe("getCacheInfo", () => {
     it("aggregates categories, paths, and sizes", async () => {
       const info = await new AppCacheDiscoveryCleaner().getCacheInfo();

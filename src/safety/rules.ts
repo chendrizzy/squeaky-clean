@@ -15,6 +15,12 @@ export type RuleVerdict = SafetyTier | "never" | "claimed";
 export interface RuleMatch {
   verdict: RuleVerdict;
   reason: string;
+  /**
+   * true when an explicit rule decided the verdict; false for the unmatched
+   * probably-safe fallback. Foreground clean keeps the fallback tier; watch
+   * plans (unattended) must accept only matched:true.
+   */
+  matched: boolean;
 }
 
 interface PathContext {
@@ -436,7 +442,7 @@ export function classifyCachePath(absolutePath: string): RuleMatch {
         ? segments.some((segment) => test.test(segment))
         : test(ctx);
     if (matched) {
-      return { verdict: rule.verdict, reason: rule.reason };
+      return { verdict: rule.verdict, reason: rule.reason, matched: true };
     }
   }
 
@@ -444,12 +450,14 @@ export function classifyCachePath(absolutePath: string): RuleMatch {
     return {
       verdict: "probably-safe",
       reason: "Log directory; regenerable, apps recreate logs as needed",
+      matched: false,
     };
   }
   return {
     verdict: "probably-safe",
     reason:
       "App cache; apps must tolerate cache deletion, next launch may rebuild",
+    matched: false,
   };
 }
 

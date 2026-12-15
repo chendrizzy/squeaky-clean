@@ -30,9 +30,14 @@ export class NoStagingError extends Error {
 }
 
 export function agentHomeDir(): string {
+  const underTest = Boolean(
+    process.env.VITEST || process.env.NODE_ENV === "test",
+  );
   const override = process.env.SQUEAKY_AGENT_HOME;
-  if (override && (process.env.VITEST || process.env.NODE_ENV === "test"))
-    return override;
+  if (override && underTest) return override;
+  // a test that forgot the override must never reach the real agent home (or its lock)
+  if (underTest)
+    return path.join(os.tmpdir(), `squeaky-agent-home-test-${process.pid}`);
   return path.join(
     os.homedir(),
     "Library",
