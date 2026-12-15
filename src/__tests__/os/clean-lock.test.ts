@@ -7,7 +7,8 @@ import { ensureAgentHome } from "../../ub/paths";
 import { acquireLock, readLock } from "../../ub/lock";
 import { agentHomeDir } from "../../ub/paths";
 
-// Real fs, temp agent home only.
+// Real fs, temp agent home only. The lock (and agent home) exist only on macOS.
+const onMac = it.skipIf(process.platform !== "darwin");
 describe("withCleanLock", () => {
   let tmp: string;
   const saved = process.env.SQUEAKY_AGENT_HOME;
@@ -23,7 +24,7 @@ describe("withCleanLock", () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("holds agent.lock while fn runs and releases it after", async () => {
+  onMac("holds agent.lock while fn runs and releases it after", async () => {
     let during: unknown = null;
     await withCleanLock(async () => {
       during = await readLock(await ensureAgentHome());
@@ -32,7 +33,7 @@ describe("withCleanLock", () => {
     expect(await readLock(await ensureAgentHome())).toBeNull();
   });
 
-  it("releases the lock when fn throws", async () => {
+  onMac("releases the lock when fn throws", async () => {
     await expect(
       withCleanLock(async () => {
         throw new Error("boom");
@@ -41,7 +42,7 @@ describe("withCleanLock", () => {
     expect(await readLock(await ensureAgentHome())).toBeNull();
   });
 
-  it("refuses without running fn while another run holds the lock", async () => {
+  onMac("refuses without running fn while another run holds the lock", async () => {
     const held = await acquireLock(await ensureAgentHome(), { waitMs: 0 });
     expect(held).not.toBeNull();
     let ran = false;
@@ -52,6 +53,21 @@ describe("withCleanLock", () => {
     ).rejects.toThrow(/agent busy/);
     expect(ran).toBe(false);
     await held!.release();
+  });
+
+  it("off macOS runs fn without the agent home or lock (no UB agent there)", async () => {
+    const real = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    try {
+      let ran = false;
+      await withCleanLock(async () => {
+        ran = true;
+      });
+      expect(ran).toBe(true);
+      expect(fs.existsSync(path.join(tmp, "h"))).toBe(false);
+    } finally {
+      Object.defineProperty(process, "platform", { value: real });
+    }
   });
 
   it("never resolves to the real home under test without an override", () => {
