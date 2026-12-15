@@ -46,7 +46,7 @@ export function agentHomeDir(): string {
   );
 }
 
-async function ensureSecureDir(dir: string): Promise<void> {
+export async function ensureSecureDir(dir: string): Promise<void> {
   let st = await fs.promises.lstat(dir).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
     throw e;

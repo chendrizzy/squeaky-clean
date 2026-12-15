@@ -9,7 +9,7 @@ export interface LockHandle {
   release(): Promise<void>;
 }
 
-interface LockInfo {
+export interface LockInfo {
   runId: string;
   pid: number;
   processStart: string;
@@ -25,7 +25,7 @@ export function newRunId(): string {
 export const lockPath = (home: AgentHome) => path.join(home.home, "agent.lock");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function parse(raw: string): LockInfo | null {
+export function parse(raw: string): LockInfo | null {
   try {
     const j = JSON.parse(raw) as Partial<LockInfo>;
     if (
@@ -75,7 +75,7 @@ async function processStartOf(pid: number): Promise<string | null> {
 }
 
 /** Dead pid or start-time mismatch. Any uncertainty => alive. */
-async function isStale(l: LockInfo): Promise<boolean> {
+export async function isStale(l: LockInfo): Promise<boolean> {
   try {
     process.kill(l.pid, 0);
   } catch (e) {
