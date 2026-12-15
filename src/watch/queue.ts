@@ -3,6 +3,8 @@
 import * as fs from "fs";
 import * as path from "path";
 import { acquireLock, type LockHandle } from "../ub/lock";
+import { defaultAuditDeps, type AuditDeps } from "./audit";
+import type { WatchVolumeConfig } from "./config";
 import type { WatchPaths } from "./home";
 import type { DeferBy, Plan, Queue } from "./types";
 
@@ -44,36 +46,59 @@ export async function readQueue(
   return emptyQueue();
 }
 
-/** Temp file in the same dir, then rename; mode 0600. Throws on failure. */
+/**
+ * Temp file in the same dir, fsynced, then rename and fsync the dir (not on win32); mode 0600.
+ * Throws on failure.
+ */
 export async function writeQueue(
   p: Pick<WatchPaths, "queue">,
   q: Queue,
+  over: Partial<Pick<AuditDeps, "open" | "platform" | "fsyncDir">> = {},
 ): Promise<void> {
-  const tmp = path.join(
-    path.dirname(p.queue),
-    `.queue.json.${process.pid}.tmp`,
-  );
+  const deps = { ...defaultAuditDeps(), ...over };
+  const dir = path.dirname(p.queue);
+  const tmp = path.join(dir, `.queue.json.${process.pid}.tmp`);
   try {
-    await fs.promises.writeFile(tmp, JSON.stringify(q, null, 2), {
-      mode: 0o600,
-    });
+    const fh = await deps.open(tmp, "w", 0o600);
+    try {
+      await fh.writeFile(JSON.stringify(q, null, 2));
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
     await fs.promises.rename(tmp, p.queue);
   } catch (e) {
     await fs.promises.unlink(tmp).catch(() => undefined);
     throw e;
   }
+  if (deps.platform !== "win32")
+    await deps.fsyncDir(dir).catch(() => undefined);
 }
 
 export const isLive = (plan: Plan, now: number): boolean =>
   Date.parse(plan.expiresAt) > now;
 
-/** Drops expired plans and plans whose drive is gone from config (`uuids`, when given). No audit line. */
-export function pruneQueue(q: Queue, now: number, uuids?: string[]): Queue {
+/**
+ * Drops expired plans and, when `volumes` is given, plans whose drive is gone from config, is no longer
+ * level 2, or now excludes a cleaner the plan holds an item of. No audit line.
+ */
+export function pruneQueue(
+  q: Queue,
+  now: number,
+  volumes?: Pick<WatchVolumeConfig, "id" | "level" | "excludeCleaners">[],
+): Queue {
+  const current = (pl: Plan) => {
+    if (!volumes) return true;
+    const v = volumes.find((x) => x.id === pl.drive.uuid);
+    return (
+      !!v &&
+      v.level === 2 &&
+      pl.items.every((i) => !v.excludeCleaners.includes(i.cleanerId))
+    );
+  };
   return {
     version: 1,
-    plans: q.plans.filter(
-      (pl) => isLive(pl, now) && (!uuids || uuids.includes(pl.drive.uuid)),
-    ),
+    plans: q.plans.filter((pl) => isLive(pl, now) && current(pl)),
   };
 }
 

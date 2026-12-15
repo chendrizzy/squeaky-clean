@@ -78,6 +78,31 @@ describe("queue file", () => {
     expect(fs.readdirSync(H)).toEqual(["queue.json"]);
   });
 
+  it("fsyncs the temp file before the rename and the directory after it", async () => {
+    const events: string[] = [];
+    const open = (async (f: string, flags: string, mode?: number) => {
+      const fh = await fs.promises.open(f, flags, mode);
+      const sync = fh.sync.bind(fh);
+      fh.sync = async () => {
+        events.push(`sync ${f}`);
+        return sync();
+      };
+      return fh;
+    }) as unknown as typeof fs.promises.open;
+    await writeQueue(
+      p,
+      { version: 1, plans: [plan("a", "U1")] },
+      {
+        open,
+        platform: "darwin",
+        fsyncDir: async (d) => void events.push(`dir ${d}`),
+      },
+    );
+    expect(events[0]).toMatch(/^sync .*\.queue\.json\..*\.tmp$/);
+    expect(events.at(-1)).toBe(`dir ${H}`);
+    expect((await readQueue(p)).plans[0].planId).toBe("a");
+  });
+
   it("a failed write throws, keeps the old file and leaves no temp", async () => {
     await writeQueue(p, { version: 1, plans: [plan("old", "U1")] });
     const ren = vi
@@ -116,9 +141,35 @@ describe("queue rules", () => {
       "live",
       "gone",
     ]);
-    expect(pruneQueue(q, NOW, ["U1", "U2"]).plans.map((x) => x.planId)).toEqual(
-      ["live"],
-    );
+    const vol = (id: string, level = 2, excludeCleaners: string[] = []) => ({
+      id,
+      level,
+      excludeCleaners,
+    });
+    expect(
+      pruneQueue(q, NOW, [vol("U1"), vol("U2")]).plans.map((x) => x.planId),
+    ).toEqual(["live"]);
+  });
+
+  it("plans for a drive no longer level 2, or holding an item of a now-excluded cleaner, are pruned", () => {
+    const withItem = (id: string, uuid: string, cleanerId: string): Plan => ({
+      ...plan(id, uuid),
+      items: [{ cleanerId } as Plan["items"][number]],
+    });
+    const q = {
+      version: 1 as const,
+      plans: [
+        withItem("lvl1", "U1", "tmp"),
+        withItem("excl", "U2", "project-artifacts"),
+        withItem("ok", "U3", "tmp"),
+      ],
+    };
+    const kept = pruneQueue(q, NOW, [
+      { id: "U1", level: 1, excludeCleaners: [] },
+      { id: "U2", level: 2, excludeCleaners: ["project-artifacts"] },
+      { id: "U3", level: 2, excludeCleaners: ["project-artifacts"] },
+    ]);
+    expect(kept.plans.map((x) => x.planId)).toEqual(["ok"]);
   });
 });
 

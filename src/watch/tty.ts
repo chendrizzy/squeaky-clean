@@ -1,6 +1,8 @@
 // Approval gate for `watch review` (plan §7 steps 2-3). Answers come only from /dev/tty,
 // never stdin/stdout, and review refuses under known pty hosts or agent processes.
-// Residual (plan §0): a same-user process that types into the owner's terminal passes.
+// Residual (plan §0): a same-user process that types into the owner's terminal passes, and so does a
+// daemonized pty host: `tmux new -d` / `screen -dm` reparent to launchd, then send-keys answers the
+// prompts. Not refused by name (the owner may work in tmux); Touch ID / out-of-band code is P5 (Q2).
 import * as fs from "fs";
 import * as path from "path";
 import * as tty from "tty";

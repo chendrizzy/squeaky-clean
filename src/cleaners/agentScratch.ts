@@ -5,6 +5,7 @@ import {
   CacheSelectionCriteria,
   CacheType,
   ClearResult,
+  ApprovedPaths,
 } from "../types";
 import { readdir, lstat, realpath, rm, stat, rename, mkdir } from "fs/promises";
 import * as os from "os";
@@ -419,7 +420,7 @@ export class AgentScratchCleaner extends BaseCleaner {
     cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
-    approvedPaths?: ReadonlySet<string>,
+    approvedPaths?: ApprovedPaths,
   ): Promise<ClearResult> {
     this.held = this.notCleared = 0;
     this.freedByVolume = {};

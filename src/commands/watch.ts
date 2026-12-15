@@ -75,6 +75,7 @@ import {
   type AuditDeps,
 } from "../watch/audit";
 import { checkIdentity, type IdentityResult } from "../watch/identity";
+import { READY_TIERS } from "../watch/policy";
 import {
   DeferRefusedError,
   QueueBusyError,
@@ -162,6 +163,8 @@ export interface WatchCmdDeps {
 }
 
 export interface PlanIO {
+  /** the drive's volume config, read again per batch (undefined when gone or unreadable) */
+  volume(): WatchVolumeConfig | undefined;
   audit(b: AuditBody): Promise<unknown>;
   removePlan(planId: string): Promise<void>;
 }
@@ -1087,9 +1090,14 @@ async function realRunPlan(
       getCleaner,
       audit: io.audit,
       removePlan: io.removePlan,
-      // kept frozen items have the fresh tier, so the executor's tier check reads them as fresh
-      revalidate: async (frozen, id) =>
-        (await proposal.revalidate(frozen, id, pd)).kept,
+      // kept frozen items have the fresh tier, so the executor's tier check reads them as fresh;
+      // a cleaner excluded (or the drive taken off level 2) since approval keeps nothing
+      revalidate: async (frozen, id) => {
+        const v = io.volume();
+        if (!v || v.level !== 2 || !proposal.planCleanersFor(v).includes(id))
+          return [];
+        return (await proposal.revalidate(frozen, id, pd)).kept;
+      },
     },
   );
 }
@@ -1104,6 +1112,9 @@ export function shortPath(p: string, max = 60): string {
 }
 
 const byBytes = (a: PlanItem, b: PlanItem) => b.bytesOnVolume - a.bytesOnVolume;
+/** Ready from the tier itself, never from the `group` label stored in queue.json. */
+const isReady = (i: PlanItem) =>
+  (READY_TIERS as readonly string[]).includes(i.tier) && i.matched;
 const countBytes = (items: PlanItem[]) =>
   items.reduce((s, i) => s + (i.held ? 0 : i.bytesOnVolume), 0);
 
@@ -1121,7 +1132,7 @@ export function groupsOf(items: PlanItem[]): PickGroup[] {
     const id = `${i.cleanerId} ${i.tier}${i.held ? " (held)" : ""}`;
     const g = m.get(id) ?? {
       id,
-      ready: i.group === "ready",
+      ready: isReady(i),
       items: [],
       bytes: 0,
     };
@@ -1180,7 +1191,7 @@ async function choose(
   plan: Plan,
   snoozeHours: number,
 ): Promise<Choice> {
-  const ready = plan.items.filter((i) => i.group === "ready");
+  const ready = plan.items.filter(isReady);
   const { action } = await s.prompt<{ action: string }>([
     {
       type: "list",
@@ -1282,7 +1293,7 @@ async function confirmDelete(
   plan: Plan,
   items: PlanItem[],
 ): Promise<"yes" | "no" | "failed"> {
-  const look = items.filter((i) => i.group !== "ready").length;
+  const look = items.filter((i) => !isReady(i)).length;
   if (!look) {
     const { a } = await s.prompt<{ a: string }>([
       {
@@ -1293,7 +1304,7 @@ async function confirmDelete(
     ]);
     return /^y(es)?$/i.test((a ?? "").trim()) ? "yes" : "no";
   }
-  const want = plan.drive.volumeName.normalize("NFC");
+  const want = plan.drive.volumeName.trim().normalize("NFC");
   for (let t = 0; t < 3; t++) {
     const { a } = await s.prompt<{ a: string }>([
       {
@@ -1389,13 +1400,12 @@ async function review(
     return 1;
   }
   const cfg = parsed.config;
-  const ids = cfg.volumes.map((v) => v.id);
   const now = d.now();
   const lock = { acquire: d.queueAcquire };
 
   // 5. pick or build the plan; queue.lock only for the short read (none in a dry run: it writes nothing)
   const readQ = async () =>
-    pruneQueue(await readQueue(d.paths, { dryRun, now }), now, ids);
+    pruneQueue(await readQueue(d.paths, { dryRun, now }), now, cfg.volumes);
   let queue;
   if (dryRun) queue = await readQ();
   else {
@@ -1483,10 +1493,17 @@ async function review(
       return 0;
     }
     if (!dryRun) {
+      // the scan ran without queue.lock: a plan queued for this drive meanwhile wins over ours
       const built = plan;
-      await withQueueLock(
+      plan = await withQueueLock(
         d.paths,
-        async () => writeQueue(d.paths, putPlan(await readQ(), built)),
+        async () => {
+          const q = await readQ();
+          const cur = q.plans.find((p) => p.drive.uuid === built.drive.uuid);
+          if (cur) return cur;
+          await writeQueue(d.paths, putPlan(q, built));
+          return built;
+        },
         lock,
       );
     }
@@ -1582,6 +1599,11 @@ async function review(
     .map((i) => i.categoryId);
 
   // 9. locks only now: agent.lock, then queue.lock
+  const holder = await d.peekAgent().catch(() => null);
+  if (holder?.state === "busy")
+    s.print(
+      `waiting for agent.lock (held by run ${holder.holder.runId}, pid ${holder.holder.pid}), up to ${REVIEW_LOCK_WAIT_MS / 1000} s…`,
+    );
   let entered = false;
   let result: ExecuteResult | number;
   try {
@@ -1633,10 +1655,22 @@ async function runLocked(
   allowManualIds: string[],
 ): Promise<ExecuteResult | number> {
   const now = d.now();
+  // config read again under the locks: a drive set below level 2, or a cleaner excluded, since the
+  // pick drops the plan
+  const parsed = parseDiskWatch(d.loadConfig().diskWatch);
+  if (!parsed.ok) {
+    s.print(`config invalid: ${parsed.error}; nothing run.`);
+    return 1;
+  }
+  const volumes = parsed.config.volumes;
   const q = await readQueue(d.paths, { now });
-  const cur = findPlan(q, plan.planId);
-  // a defer made since the pick also counts as a change
-  if (!cur || !isLive(cur, now) || cur.deferredUntil !== plan.deferredUntil) {
+  const cur = findPlan(pruneQueue(q, now, volumes), plan.planId);
+  // a deferred plan is refused, and a defer made since the pick also counts as a change (plan §7 step 9)
+  if (
+    !cur ||
+    isDeferred(cur, now) ||
+    cur.deferredUntil !== plan.deferredUntil
+  ) {
     s.print("The plan changed; run squeaky watch review again.");
     return 1;
   }
@@ -1667,6 +1701,12 @@ async function runLocked(
   });
   // 11. execute
   return d.runPlan(cur, approved, allowManualIds, {
+    volume: () => {
+      const p = parseDiskWatch(d.loadConfig().diskWatch);
+      return p.ok
+        ? p.config.volumes.find((v) => v.id === cur.drive.uuid)
+        : undefined;
+    },
     audit,
     removePlan: async (planId) =>
       writeQueue(
@@ -1698,7 +1738,8 @@ export async function watchDeferCommand(
         const q = await readQueue(d.paths, { now });
         const pl = matchPlan(q.plans, planId, now);
         if (!pl) return null;
-        // `watch defer` is the no-TTY path: capped at snoozeHours, 2 in a row (plan §10)
+        // `watch defer` cannot tell the owner from an agent, so it is always the capped path:
+        // snoozeHours, 2 in a row (plan §10). Longer defers go through review.
         const next = deferPlan(pl, {
           hours,
           by: "cli",

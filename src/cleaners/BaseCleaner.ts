@@ -6,6 +6,7 @@ import {
   ClearResult,
   CacheType,
   CacheSelectionCriteria,
+  ApprovedPaths,
 } from "../types";
 import { existsSync, statSync } from "fs";
 import { rm, readdir } from "fs/promises";
@@ -203,7 +204,7 @@ export abstract class BaseCleaner implements CleanerModule {
     _cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
-    approvedPaths?: ReadonlySet<string>,
+    approvedPaths?: ApprovedPaths,
   ): Promise<ClearResult> {
     const categories = await this.getCacheCategories();
     const selectedCategories = categories.filter((c) => {
@@ -251,9 +252,19 @@ export abstract class BaseCleaner implements CleanerModule {
     const volumeBreakdown = await computeVolumeBreakdown(volumeEntries);
 
     if (!dryRun) {
+      const skipped = new Set<string>();
       for (const path of clearedPaths) {
+        // Re-check right before the delete: the rescan above can take long enough for a frozen path
+        // to be swapped for a symlink, and clearPath follows links.
+        const recheck = approvedPaths?.get(path);
+        if (recheck && !(await recheck().catch(() => false))) {
+          console.error(`Skipped ${path}: changed since it was approved`);
+          skipped.add(path);
+          continue;
+        }
         await this.clearPath(path);
       }
+      clearedPaths = clearedPaths.filter((p) => !skipped.has(p));
     }
 
     return {

@@ -273,6 +273,56 @@ describe("squeaky free", () => {
     expect(t.json().error).toMatch(/unsupported/);
   });
 
+  it("a bare number is refused: --need needs a unit", async () => {
+    expect(parseNeed("20")).toBeUndefined();
+    const t = setup();
+    expect(await freeCommand({ need: "20", json: true }, t.d)).toBe(1);
+    expect(t.json().error).toMatch(/--need expects a size like 20GiB/);
+  });
+
+  it("without a TTY an unexpected error prints no path", async () => {
+    const t = setup({
+      buildPlan: async () => {
+        throw Object.assign(
+          new Error(
+            "EACCES: permission denied, scandir '/Users/x/.cache/secret'",
+          ),
+          { code: "EACCES" },
+        );
+      },
+    });
+    expect(await freeCommand({ need: "100GiB", json: true }, t.d)).toBe(1);
+    expect(t.lines.join("\n")).not.toMatch(/\/Users|secret/);
+    expect(t.json().error).toMatch(/EACCES/);
+  });
+
+  it("a plan queued for the drive during the scan is kept, not replaced", async () => {
+    const until = new Date(NOW + 3600_000).toISOString();
+    const existing = {
+      ...plan(),
+      planId: "deferred-1-0",
+      deferredUntil: until,
+      deferredBy: "tty" as const,
+    };
+    const t = setup({
+      buildPlan: vi.fn(async () => {
+        fs.mkdirSync("/wh/stamps", { recursive: true, mode: 0o700 });
+        fs.writeFileSync(
+          paths.queue,
+          JSON.stringify({ version: 1, plans: [existing] }),
+        );
+        return plan();
+      }),
+    });
+    expect(await freeCommand({ need: "100GiB", json: true }, t.d)).toBe(2);
+    expect(queue().plans).toEqual([existing]);
+    expect(t.json()).toEqual({
+      status: "deferred",
+      id: "deferred-1-0",
+      deferredUntil: until,
+    });
+  });
+
   it("never imports the tty, the executor or the notifier", () => {
     const src = realFs.readFileSync(
       path.resolve(__dirname, "../../commands/free.ts"),

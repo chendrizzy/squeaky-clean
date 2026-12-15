@@ -1,5 +1,7 @@
 import { EventEmitter } from "events";
 import * as fs from "fs";
+import * as path from "path";
+import { BaseCleaner } from "../../cleaners/BaseCleaner";
 import { vol } from "memfs";
 import { describe, expect, it } from "vitest";
 import { effectiveSafety } from "../../safety";
@@ -660,6 +662,59 @@ describe("executePlan (plan §8)", () => {
     expect(fs.readdirSync(a)).toEqual([]);
     expect(fs.existsSync(a)).toBe(true); // clearPath keeps the dir
     expect(fs.readdirSync(b)).toEqual(["keep"]);
+  });
+
+  it("a path swapped for a symlink during clearByCategory's own rescan is skipped; the link target is untouched", async () => {
+    const root = tr.current;
+    const a = root.dir("cache/a");
+    root.file("cache/a/one");
+    const precious = root.dir("precious");
+    root.file("precious/keep");
+    // A BaseCleaner whose delete primitive is the real one, guarded only by "resolves inside the root"
+    // (RecordingCleaner refuses any symlink itself, which would hide the bug).
+    class LinkFollowing extends RecordingCleaner {
+      protected async clearPath(p: string): Promise<void> {
+        const rel = path.relative(root.root, fs.realpathSync(p));
+        if (!rel || rel.startsWith("..")) throw new Error(`outside: ${p}`);
+        this.cleared.push(p);
+        await BaseCleaner.prototype["clearPath"].call(this, p);
+      }
+    }
+    const cleaner = new LinkFollowing("tmp", [cat("a", [a])]);
+    const dev = fs.lstatSync(root.root).dev;
+    const items = [
+      {
+        ...itemOf("tmp", cleaner.categories[0]),
+        paths: [{ path: a, real: a, dev, link: false }],
+      },
+    ];
+    // scan 1 = revalidation, then step 4.5 passes; scan 2 = clearByCategory's rescan: swap now
+    cleaner.onScan = (n) => {
+      if (n !== 2) return;
+      fs.rmSync(a, { recursive: true, force: true });
+      fs.symlinkSync(precious, a);
+    };
+    const log = auditLog();
+    const r = await executePlan(
+      planOf(items, { mount: root.root, mountRealpath: root.root, stDev: dev }),
+      approve(items),
+      { allowManualIds: [] },
+      {
+        getCleaner: () => cleaner,
+        diskutilInfo: async () => plist({ VolumeName: "T", VolumeUUID: UUID }),
+        statfs: async () => ({ bavail: 1, bsize: 1 }),
+        readPause: async () => null,
+        audit: log.audit,
+        revalidate: rescan({ tmp: cleaner }),
+        removePlan: async () => undefined,
+        signals: new EventEmitter(),
+        protectedPaths: () => [],
+        errorSink: () => undefined,
+      },
+    );
+    expect(fs.readdirSync(precious)).toEqual(["keep"]);
+    expect(cleaner.cleared).toEqual([]);
+    expect(r.cleared).toEqual([]);
   });
 });
 

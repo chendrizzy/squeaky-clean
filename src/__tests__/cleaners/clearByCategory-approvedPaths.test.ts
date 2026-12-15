@@ -4,6 +4,10 @@ import { BaseCleaner } from "../../cleaners/BaseCleaner";
 import { ProjectArtifactsCleaner } from "../../cleaners/projectArtifacts";
 import { fakeCategory, RecordingCleaner } from "../watch/fakes";
 
+/** Approved map whose re-check answers `ok` for every path. */
+const approve = (...paths: string[]) =>
+  new Map(paths.map((p) => [p, async () => true] as const));
+
 // Recording fake without a root: clearPath records and touches nothing.
 function fake() {
   return new RecordingCleaner("rec", [
@@ -30,10 +34,35 @@ describe("clearByCategory approvedPaths (plan §8.3)", () => {
       undefined,
       undefined,
       undefined,
-      new Set(["/x/a1", "/x/b1"]),
+      approve("/x/a1", "/x/b1"),
     );
     expect(c.cleared).toEqual(["/x/a1", "/x/b1"]);
     expect(r.clearedPaths).toEqual(["/x/a1", "/x/b1"]);
+  });
+
+  it("a path whose re-check fails (or throws) right before the delete is skipped and not reported", async () => {
+    const c = fake();
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const r = await c.clearByCategory(
+      ["a", "b"],
+      false,
+      undefined,
+      undefined,
+      undefined,
+      new Map([
+        ["/x/a1", async () => false],
+        ["/x/a2", async () => true],
+        [
+          "/x/b1",
+          async () => {
+            throw new Error("ENOENT");
+          },
+        ],
+      ]),
+    );
+    expect(c.cleared).toEqual(["/x/a2"]);
+    expect(r.clearedPaths).toEqual(["/x/a2"]);
+    expect(err).toHaveBeenCalledTimes(2);
   });
 
   it("a category left with no approved path is skipped", async () => {
@@ -44,7 +73,7 @@ describe("clearByCategory approvedPaths (plan §8.3)", () => {
       undefined,
       undefined,
       undefined,
-      new Set(["/x/a2"]),
+      approve("/x/a2"),
     );
     expect(c.cleared).toEqual(["/x/a2"]);
     expect(r.clearedCategories).toEqual(["a"]);
@@ -58,7 +87,7 @@ describe("clearByCategory approvedPaths (plan §8.3)", () => {
       undefined,
       undefined,
       undefined,
-      new Set(),
+      new Map(),
     );
     expect(c.cleared).toEqual([]);
     expect(r.clearedCategories).toEqual([]);
@@ -82,7 +111,7 @@ describe("clearByCategory approvedPaths (plan §8.3)", () => {
         clearedPaths: [],
         clearedCategories: [],
       });
-    const approved = new Set(["/p"]);
+    const approved = approve("/p");
     await make().clearByCategory(
       ["id"],
       true,

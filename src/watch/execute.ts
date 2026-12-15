@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { BaseCleaner } from "../cleaners/BaseCleaner";
 import { config as userConfig } from "../config";
-import type { CleanerModule, SafetyTier } from "../types";
+import type { ApprovedPaths, CleanerModule, SafetyTier } from "../types";
 import { WATCH_ALLOWLIST } from "./config";
 import { watchPaths } from "./home";
 import { checkIdentity, type IdentityDeps } from "./identity";
@@ -13,6 +13,7 @@ import {
   type AuditBody,
   type Plan,
   type PlanItem,
+  type PlanPath,
 } from "./types";
 import { defaultVolumeDeps, freeBytes, type VolumeDeps } from "./volumes";
 
@@ -182,6 +183,14 @@ export async function executePlan(
     diskutilTimeoutMs: deps.diskutilTimeoutMs,
   };
 
+  /** realpath, link state and device of a frozen path are as planned (throws ENOENT when gone). */
+  const unchanged = async (p: PlanPath): Promise<boolean> => {
+    const real = await deps.realpath(p.path);
+    const isLink = (await deps.lstat(p.path)).isSymbolicLink();
+    const dev = (await deps.lstat(real)).dev;
+    return real === p.real && isLink === p.link && dev === plan.drive.stDev;
+  };
+
   const res: ExecuteResult = {
     executed: [],
     changed: [],
@@ -261,25 +270,19 @@ export async function executePlan(
         break;
       }
 
-      // 4.5 per original path: realpath, link state and device unchanged since the plan.
+      // 4.5 per original path: realpath, link state and device unchanged since the plan. The same
+      // check runs again inside clearByCategory right before each delete (step 4.7).
       const before = new Map<string, Listing>();
       const gone = new Set<string>();
       let pathAbort: string | null = null;
       for (const item of items) {
         for (const p of item.paths) {
           try {
-            const real = await deps.realpath(p.path);
-            const isLink = (await deps.lstat(p.path)).isSymbolicLink();
-            const dev = (await deps.lstat(real)).dev;
-            if (
-              real !== p.real ||
-              isLink !== p.link ||
-              dev !== plan.drive.stDev
-            ) {
+            if (!(await unchanged(p))) {
               pathAbort = `${p.path} changed since revalidation`;
               break;
             }
-            before.set(p.path, await listing(real, deps));
+            before.set(p.path, await listing(p.real, deps));
           } catch (e) {
             if (codeOf(e) === "ENOENT") gone.add(p.path);
             else {
@@ -326,8 +329,15 @@ export async function executePlan(
         break;
       }
 
-      // 4.7 delete only approved paths; capture console.error.
-      const approvedSet = new Set(approvedList);
+      // 4.7 delete only approved paths, each re-checked against its frozen state right before the
+      // delete (clearByCategory rescans first); capture console.error.
+      const approvedSet: ApprovedPaths = new Map(
+        items.flatMap((i) =>
+          i.paths
+            .filter((p) => !gone.has(p.path))
+            .map((p) => [p.path, () => unchanged(p)] as const),
+        ),
+      );
       const captured: string[] = [];
       const origError = console.error;
       console.error = (...args: unknown[]) => {
@@ -355,13 +365,16 @@ export async function executePlan(
       }
       res.executed.push(...keys);
 
-      // 4.8 decide per path, then the tripwires.
+      // 4.8 decide per path, then the tripwires. A path the cleaner skipped (its re-check failed) is
+      // not-cleared whatever its listing shows now.
       const cleared: string[] = [];
       const notCleared: string[] = [];
+      const reported = result ? new Set(result.clearedPaths ?? []) : null;
       for (const item of items)
         for (const p of item.paths) {
           if (gone.has(p.path)) continue;
-          ((await wasCleared(p.real, before.get(p.path) ?? null, deps))
+          ((!reported || reported.has(p.path)) &&
+          (await wasCleared(p.real, before.get(p.path) ?? null, deps))
             ? cleared
             : notCleared
           ).push(p.path);

@@ -107,9 +107,12 @@ function resolveDeps(over: Partial<FreeDeps>): FreeDeps {
   };
 }
 
-/** `20GiB` → bytes (binary units; one `i` before the unit is dropped). Undefined when unparseable. */
+/**
+ * `20GiB` → bytes (binary units; one `i` before the unit is dropped). Undefined when unparseable or
+ * unitless: a bare `20` would read as MB and an agent meaning GB would get "enough".
+ */
 export function parseNeed(s: string | undefined): number | undefined {
-  if (!s) return undefined;
+  if (!s || !/[a-z]$/i.test(s.trim())) return undefined;
   const mb = parseSizeToMB(s.trim().replace(/([kmgt])i(b)$/i, "$1$2"));
   return mb === undefined || !(mb > 0) ? undefined : mb * 1024 * 1024;
 }
@@ -147,6 +150,15 @@ const cannot = (reason: string, retry: boolean): FreeOutput => ({
 
 class FreeTimeout extends Error {}
 
+/** Without a TTY no path reaches the output (plan §12): only the error code, or a fixed phrase. */
+function errorText(e: unknown, isTTY: boolean): string {
+  if (isTTY) return (e as Error).message;
+  const code = (e as NodeJS.ErrnoException)?.code;
+  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code)
+    ? code
+    : "unexpected error (run in a terminal for details)";
+}
+
 export async function freeCommand(
   opts: FreeOptions,
   over: Partial<FreeDeps> = {},
@@ -180,7 +192,7 @@ export async function freeCommand(
     } catch (e) {
       if (e instanceof FreeTimeout) res = cannot("scan-timeout", true);
       else if (e instanceof QueueBusyError) res = cannot("queue-busy", true);
-      else res = { status: "error", error: (e as Error).message };
+      else res = { status: "error", error: errorText(e, d.isTTY) };
     } finally {
       clearTimeout(timer);
     }
@@ -217,14 +229,13 @@ async function decideFree(
     return { res: { status: "enough", free, need }, plan: null };
 
   const now = d.now();
-  const ids = cfg.volumes.map((x) => x.id);
   const lockOpts = { acquire: d.queueAcquire };
   await ensureWatchHome([], d.paths);
   let plan = await withQueueLock(
     d.paths,
     async () => {
       await d.markIncomplete();
-      const q = pruneQueue(await readQueue(d.paths, { now }), now, ids);
+      const q = pruneQueue(await readQueue(d.paths, { now }), now, cfg.volumes);
       const pl = q.plans.find((p) => p.drive.uuid === m.uuid);
       if (!pl || isDeferred(pl, now)) return pl ?? null;
       const withNeed = {
@@ -270,15 +281,33 @@ async function decideFree(
       lastNeed: { bytes: need, at: new Date(d.now()).toISOString() },
     };
     const fresh = plan;
-    await withQueueLock(
+    // the scan ran without queue.lock: a plan queued for this drive meanwhile (a defer, another
+    // agent's free) is kept and ours is dropped
+    plan = await withQueueLock(
       d.paths,
       async () => {
         const n = d.now();
-        const q = pruneQueue(await readQueue(d.paths, { now: n }), n, ids);
+        const q = pruneQueue(
+          await readQueue(d.paths, { now: n }),
+          n,
+          cfg.volumes,
+        );
+        const cur = q.plans.find((p) => p.drive.uuid === fresh.drive.uuid);
+        if (cur) return cur;
         await writeQueue(d.paths, putPlan(q, fresh));
+        return fresh;
       },
       lockOpts,
     );
+    if (isDeferred(plan, d.now()))
+      return {
+        res: {
+          status: "deferred",
+          id: plan.planId,
+          deferredUntil: plan.deferredUntil,
+        },
+        plan: null,
+      };
   }
 
   const shortfall = need - free;

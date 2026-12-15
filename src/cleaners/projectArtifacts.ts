@@ -6,6 +6,7 @@ import {
   CacheType,
   ClearResult,
   SafetyTier,
+  ApprovedPaths,
 } from "../types";
 import { createHash } from "crypto";
 import { realpathSync } from "fs";
@@ -448,7 +449,7 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
     cacheInfo?: CacheInfo,
     protectedPaths?: string[],
     allowManualIds?: string[],
-    approvedPaths?: ReadonlySet<string>,
+    approvedPaths?: ApprovedPaths,
   ): Promise<ClearResult> {
     return this.batch(dryRun, () =>
       super.clearByCategory(

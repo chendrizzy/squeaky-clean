@@ -499,6 +499,133 @@ describe("watch review: approve and run", () => {
     expect(await watchReviewCommand(undefined, {}, t.d)).toBe(1);
     expect(t.printed.join("\n")).toMatch(/Stopped: paused by owner/);
   });
+
+  it("a cleaner excluded after the pick: the plan is dropped under the locks, nothing runs", async () => {
+    seedQueue([PLAN]);
+    let c = cfg();
+    const t = setup([{ action: "all" }, { a: "y" }], {
+      loadConfig: () => c,
+      withAgentLock: (async <T>(fn: () => Promise<T>) => {
+        c = {
+          diskWatch: {
+            enabled: true,
+            volumes: [
+              {
+                id: "CHX",
+                label: "CHENDRIX",
+                thresholdGiB: 50,
+                level: 2,
+                excludeCleaners: ["app-caches"],
+              },
+            ],
+          },
+        } as unknown as UserConfig;
+        return fn();
+      }) as WatchCmdDeps["withAgentLock"],
+    });
+    expect(await watchReviewCommand(undefined, {}, t.d)).toBe(1);
+    expect(t.printed.join("\n")).toMatch(/plan changed/);
+    expect(t.runPlan).not.toHaveBeenCalled();
+    expect(auditLines()).toEqual([]);
+  });
+
+  it("a queued plan for a drive now at level 1 is not offered", async () => {
+    seedQueue([PLAN]);
+    const t = setup([], { loadConfig: () => cfg(1) });
+    expect(await watchReviewCommand(undefined, {}, t.d)).toBe(0);
+    expect(t.printed.join("\n")).toMatch(/Nothing to review/);
+    expect(t.runPlan).not.toHaveBeenCalled();
+  });
+
+  it("ready is derived from the tier, not the stored group: a forged manual item stays out of Approve all ready", async () => {
+    const forged = { ...MANUAL, group: "ready" as const };
+    seedQueue([makePlan([READY, forged])]);
+    const t = setup([{ action: "all" }, { a: "y" }]);
+    expect(await watchReviewCommand(undefined, {}, t.d)).toBe(0);
+    const [, approved, allow] = t.runPlan.mock.calls[0];
+    expect(approved).toEqual([{ key: READY.key, expectedTier: "safe" }]);
+    expect(allow).toEqual([]);
+  });
+
+  it("a deferred plan is refused under the locks", async () => {
+    seedQueue([
+      makePlan([READY], {
+        deferredUntil: new Date(NOW + 3600_000).toISOString(),
+        deferredBy: "tty",
+      }),
+    ]);
+    const t = setup([{ action: "all" }, { a: "y" }]);
+    expect(await watchReviewCommand(undefined, {}, t.d)).toBe(1);
+    expect(t.runPlan).not.toHaveBeenCalled();
+  });
+
+  it("the drive name is case-sensitive: three wrong-case answers cancel", async () => {
+    seedQueue([PLAN]);
+    const t = setup([
+      { action: "pick" },
+      { picked: ["g:project-artifacts caution"] },
+      { a: "chendrix" },
+      { a: "chendrix" },
+      { a: "chendrix" },
+    ]);
+    expect(await watchReviewCommand(undefined, {}, t.d)).toBe(1);
+    expect(t.runPlan).not.toHaveBeenCalled();
+  });
+
+  it("a volume name with surrounding spaces matches its trimmed answer", async () => {
+    seedQueue([
+      makePlan([CAUTION], { drive: { ...PLAN.drive, volumeName: "Backup " } }),
+    ]);
+    const t = setup([
+      { action: "pick" },
+      { picked: ["g:project-artifacts caution"] },
+      { a: "Backup" },
+    ]);
+    expect(await watchReviewCommand(undefined, {}, t.d)).toBe(0);
+    expect(t.runPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows exactly the top 15 items, then …N more", async () => {
+    const many = Array.from({ length: 20 }, (_, i) =>
+      item("tmp", `tmp-${String(i).padStart(2, "0")}`, "safe", 1 + i / 100),
+    );
+    seedQueue([makePlan(many)]);
+    const t = setup([{ action: "cancel" }]);
+    await watchReviewCommand(undefined, {}, t.d);
+    const rows = t.printed.filter((l) => /^ {4}safe tmp /.test(l));
+    expect(rows).toHaveLength(15);
+    expect(t.printed).toContain("    …5 more");
+  });
+
+  it("says who holds agent.lock while it waits", async () => {
+    seedQueue([PLAN]);
+    const t = setup([{ action: "all" }, { a: "y" }], {
+      peekAgent: async () => ({
+        state: "busy" as const,
+        message: "busy",
+        holder: { runId: "run42", pid: 4242, processStart: "x" },
+      }),
+    });
+    expect(await watchReviewCommand(undefined, {}, t.d)).toBe(0);
+    expect(t.printed.join("\n")).toMatch(
+      /waiting for agent\.lock \(held by run run42/,
+    );
+  });
+
+  it("a plan queued for the drive during the scan is kept; the fresh one is dropped", async () => {
+    const other = makePlan([READY], { planId: "other001-1-0" });
+    const t = setup([{ action: "cancel" }], {
+      buildPlan: vi.fn(async () => {
+        seedQueue([other]);
+        return PLAN;
+      }),
+    });
+    expect(await watchReviewCommand(undefined, {}, t.d)).toBe(0);
+    expect(JSON.parse(queueBytes()!).plans.map((p: Plan) => p.planId)).toEqual([
+      other.planId,
+    ]);
+    expect(t.printed.join("\n")).toMatch(/Plan other001/);
+  });
 });
 
 describe("watch defer (no TTY)", () => {
