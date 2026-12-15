@@ -97,7 +97,14 @@ export async function appendAudit(
         throw new Error(`audit tail unreadable: ${file}`);
       const keepTo = t.start + cut + 1;
       const dropped = t.text.slice(cut + 1);
-      await fh.truncate(keepTo);
+      // Windows refuses ftruncate on an append-mode handle (EPERM): cut through an r+ handle.
+      const cutFh = await deps.open(file, "r+");
+      try {
+        await cutFh.truncate(keepTo);
+        await cutFh.sync();
+      } finally {
+        await cutFh.close();
+      }
       bodies.push({
         type: "torn-tail",
         droppedBytes: t.size - keepTo,
