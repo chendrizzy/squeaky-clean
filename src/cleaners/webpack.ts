@@ -9,6 +9,7 @@ import * as path from "path";
 import * as os from "os";
 import { pathExists, getDirectorySize, safeRmrf } from "../utils/fs";
 import { printVerbose, symbols } from "../utils/cli";
+import { isInsideProjectArtifact } from "./projectArtifacts";
 
 export class WebpackCleaner implements CleanerModule {
   name = "webpack";
@@ -88,6 +89,8 @@ export class WebpackCleaner implements CleanerModule {
           ];
 
           for (const cacheLocation of cacheLocations) {
+            // project-artifacts owns the whole node_modules under its roots.
+            if (isInsideProjectArtifact(cacheLocation)) continue;
             if (await pathExists(cacheLocation)) {
               webpackCaches.push(cacheLocation);
             }

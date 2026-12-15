@@ -44,19 +44,10 @@ export class NodeGypCleaner extends BaseCleaner {
 
   private getCachePaths(): string[] {
     const paths: string[] = this.getHomeCachePaths();
-    const homeDir = os.homedir();
-
-    // Node.js headers cache
-    paths.push(path.join(homeDir, ".npm", "_cacache"));
-
+    // ~/.npm/_cacache belongs to the npm cleaner (inside ~/.npm); never list it.
     // Build directories in current projects
-    const projectBuildDirs = [
-      "build",
-      "Release",
-      "Debug",
-      "build/Release",
-      "build/Debug",
-    ];
+    // build/Release and build/Debug are inside "build"; never list both.
+    const projectBuildDirs = ["build", "Release", "Debug"];
 
     const cwd = process.cwd();
     for (const buildDir of projectBuildDirs) {
@@ -122,7 +113,7 @@ export class NodeGypCleaner extends BaseCleaner {
       description: this.description,
       paths: existingPaths,
       isInstalled: await this.isAvailable(),
-      totalSize: totalSize,
+      size: totalSize,
       oldestCache,
       newestCache,
     };
@@ -146,8 +137,6 @@ export class NodeGypCleaner extends BaseCleaner {
         cachePath.includes("Debug")
       ) {
         categoryName = "Build Artifacts";
-      } else if (cachePath.includes("_cacache")) {
-        categoryName = "NPM Binary Cache";
       }
 
       try {

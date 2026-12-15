@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as fs from "fs";
 import * as os from "os";
+import * as path from "path";
 import {
   classifyCachePath,
   getDiscoveryRoots,
@@ -251,9 +253,7 @@ describe("getDiscoveryRoots", () => {
 
 describe("classifyCachePath matched flag", () => {
   it("is false for an unmatched path (probably-safe fallback)", () => {
-    const r = classifyCachePath(
-      `${H}/Library/Application Support/SomeUnknownApp/Cache`,
-    );
+    const r = classifyCachePath(`${H}/Library/Caches/SomeUnknownApp`);
     expect(r.verdict).toBe("probably-safe");
     expect(r.matched).toBe(false);
   });
@@ -264,5 +264,123 @@ describe("classifyCachePath matched flag", () => {
     expect(classifyCachePath(`${H}/Library/Caches/Homebrew`).matched).toBe(
       true,
     );
+  });
+});
+
+describe("disk-watch allowlist rules (probably-safe, matched)", () => {
+  it.each([
+    "puppeteer",
+    "codex-runtimes",
+    "refact",
+    "mole",
+    "pre-commit",
+    "convex",
+    "hyperframes",
+  ])("offers ~/.cache/%s as matched probably-safe", (name) => {
+    const r = classifyCachePath(`${H}/.cache/${name}`);
+    expect(r.verdict).toBe("probably-safe");
+    expect(r.matched).toBe(true);
+  });
+
+  it("never offers ML stores or uv from ~/.cache as probably-safe", () => {
+    for (const name of [
+      "huggingface",
+      "torch",
+      "whisper",
+      "modelscope",
+      "suno",
+    ]) {
+      expect(classifyCachePath(`${H}/.cache/${name}`).verdict).toBe("manual");
+    }
+    expect(classifyCachePath(`${H}/.cache/uv`).verdict).toBe("caution");
+  });
+
+  it("does not match look-alike or nested ~/.cache names", () => {
+    expect(classifyCachePath(`${H}/.cache/puppeteer-extra`).matched).toBe(
+      false,
+    );
+    expect(classifyCachePath(`${H}/.cache/other/mole`).matched).toBe(false);
+  });
+
+  describe("Chromium/Electron cache rule (filesystem markers)", () => {
+    let tmp: string;
+    const mk = (...parts: string[]): string => {
+      const d = path.join(tmp, "Library", "Application Support", ...parts);
+      fs.mkdirSync(d, { recursive: true });
+      return d;
+    };
+    beforeEach(() => {
+      tmp = "/mem-rules-home"; // fs is memfs under the unit setup
+    });
+    afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+    it("matches Cache beside a Chromium marker and Service Worker/CacheStorage", () => {
+      mk("SomeElectron", "GPUCache");
+      mk("OtherElectron");
+      fs.writeFileSync(
+        path.join(tmp, "Library/Application Support/OtherElectron/Local State"),
+        "{}",
+      );
+      mk("OtherElectron", "Default", "Cache");
+      for (const p of [
+        mk("SomeElectron", "Cache"),
+        mk("OtherElectron", "Default", "Cache"),
+        mk("SomeElectron", "Service Worker", "CacheStorage"),
+      ]) {
+        const r = classifyCachePath(p);
+        expect(r.verdict, p).toBe("probably-safe");
+        expect(r.matched, p).toBe(true);
+      }
+    });
+
+    it("leaves a non-Chromium app's Cache (Ableton) unmatched", () => {
+      const r = classifyCachePath(mk("Ableton", "Cache"));
+      expect(r.matched).toBe(false);
+    });
+
+    it("falls to caution while SingletonLock is held (even dangling)", () => {
+      mk("SomeElectron", "GPUCache");
+      const cache = mk("SomeElectron", "Cache");
+      const lock = path.join(path.dirname(cache), "SingletonLock");
+      try {
+        fs.symlinkSync("host-12345", lock);
+      } catch {
+        fs.writeFileSync(lock, "");
+      }
+      const r = classifyCachePath(cache);
+      expect(r.verdict).toBe("caution");
+      expect(r.matched).toBe(true);
+    });
+  });
+
+  it("treats Dawn*Cache as safe", () => {
+    for (const k of ["DawnGraphiteCache", "DawnWebGPUCache"]) {
+      expect(
+        classifyCachePath(`${H}/Library/Application Support/SomeElectron/${k}`)
+          .verdict,
+      ).toBe("safe");
+    }
+  });
+
+  it("keeps browsers other than Chrome at caution (no process check in scans) and Chrome claimed", () => {
+    for (const p of [
+      `${H}/Library/Application Support/Dia/User Data/Default/Cache`,
+      `${H}/Library/Application Support/Arc/User Data/Default/GPUCache`,
+      `${H}/Library/Application Support/BraveSoftware/Brave-Browser/Default/Cache`,
+      `${H}/Library/Application Support/Microsoft Edge/Default/Code Cache`,
+    ]) {
+      expect(classifyCachePath(p).verdict).toBe("caution");
+    }
+    expect(
+      classifyCachePath(
+        `${H}/Library/Application Support/Google/Chrome/Default/Cache`,
+      ).verdict,
+    ).toBe("claimed");
+  });
+
+  it("classifies DiagnosticReports as matched probably-safe", () => {
+    const r = classifyCachePath(`${H}/Library/Logs/DiagnosticReports`);
+    expect(r.verdict).toBe("probably-safe");
+    expect(r.matched).toBe(true);
   });
 });

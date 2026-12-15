@@ -50,11 +50,13 @@ squeaky config -i
 Configure how Squeaky Clean displays information:
 
 **Verbose Output**
+
 - **Enabled**: Shows detailed information about operations, file paths, and debugging info
 - **Disabled**: Shows only essential information
 - **Recommended**: Enabled for first-time users, disabled for regular use
 
 **Colored Output**
+
 - **Enabled**: Uses colors and emojis for better readability
 - **Disabled**: Plain text output (useful for CI/CD, logging, or terminals without color support)
 - **Recommended**: Enabled for interactive use
@@ -70,6 +72,7 @@ Configure how Squeaky Clean displays information:
 Configure safety and confirmation behavior:
 
 **Require Confirmation**
+
 - **Yes**: Asks for confirmation before cleaning caches (recommended)
 - **No**: Proceeds with cleaning without asking (use with caution)
 - **Recommended**: Yes, especially when first learning the tool
@@ -86,15 +89,17 @@ This is the most important step - configure which cache cleaners should be enabl
 Tools are organized by categories for easier management:
 
 ##### 📦 Package Manager Tools
+
 - **npm** - NPM package manager cache and temporary files
 - **yarn** - Yarn package manager caches and global store
-- **pnpm** - PNPM package manager store and caches  
+- **pnpm** - PNPM package manager store and caches
 - **bun** - Bun runtime and package manager caches
 - **pip** - Python pip package manager caches and temporary files
 
 **Recommendation**: Enable the package managers you actually use.
 
 ##### 🔨 Build Tool Tools
+
 - **webpack** - Webpack build caches and temporary files
 - **vite** - Vite build tool caches and temporary files
 - **nx** - NX monorepo build tool caches
@@ -105,6 +110,7 @@ Tools are organized by categories for easier management:
 **Recommendation**: Enable build tools you use regularly. These are generally safe to clean.
 
 ##### 💻 IDE Tools
+
 - **vscode** - VS Code extensions cache, workspace storage, logs
 - **xcode** - Xcode cache, derived data, archives, simulators, device support files
 - **androidstudio** - Android Studio IDE caches, build files, Gradle integration
@@ -113,12 +119,14 @@ Tools are organized by categories for easier management:
 **Recommendation**: Enable IDEs you use. Xcode can save significant space (2-15 GB).
 
 ##### 🌐 Browser Tools
+
 - **chrome** - Chrome DevTools cache, service worker cache, development storage
 - **firefox** - Firefox cache, temporary files, developer profile data
 
 **Recommendation**: Be cautious with browser cleaners as they may affect your browsing experience.
 
 ##### ⚙️ System Tools
+
 - **docker** - Docker images, containers, volumes, networks, build cache
 
 **Recommendation**: Only enable if you understand Docker and are comfortable managing containers.
@@ -230,21 +238,35 @@ The system-wide `app-caches` cleaner discovers application caches across your wh
   "toolSettings": {
     "app-caches": {
       "display": {
-        "expand": false,    // false = one-line summary (default); true = full tree; --summary forces summary
+        "expand": false, // false = one-line summary (default); true = full tree; --summary forces summary
         "groupBy": ["tier", "kind", "app"], // ordered hierarchy; [] = flat
-        "topN": 5            // apps shown inline in the collapsed summary
+        "topN": 5, // apps shown inline in the collapsed summary
       },
-      "exclude": ["com.apple.*", "spotify"]
-    }
-  }
+      "exclude": ["com.apple.*", "spotify"],
+    },
+  },
 }
 ```
 
 - **`groupBy`** — an ordered **hierarchy** that nests one level per axis (default `["tier","kind","app"]` → tier, then kind, then app, then individual caches). Axes: `tier` (safety), `kind` (Cache/Code Cache/containers/…), `app` (per-app). An empty array `[]` is a flat list. Override for one run with `--group-by tier,kind,app` (a comma-list), a single axis, or `none`. In `config -i`, sequential prompts let you assign the order one level at a time.
 - **`expand`** — **defaults to `false`** (a one-line summary; `-v` expands per run). Set `true` to always show the full tree; `clean --summary` forces the collapsed view. Expansion follows `-v`/`expand`/`--summary` only — a global `verbose: true` setting (for diagnostics) does not force-expand.
-- **`exclude`** — app-key glob patterns. Matching apps are dropped during discovery (before sizing), so they never appear in any view and are never cleaned. App keys are normalized and OS-neutral (the same `com.spotify.client` whether found under macOS Containers or Linux Flatpak), so one pattern works everywhere. Plain strings match as a case-insensitive substring (`spotify` matches `com.spotify.client`); `*`/`?` are globs. Find app keys with `squeaky categories --tool app-caches`, or use the **App Caches** step's live picker in `config -i` to scan and check/uncheck apps.
+- **`exclude`** — app-key glob patterns. Matching apps are dropped during discovery (before sizing), so they never appear in any view and are never cleaned. App keys are normalized and OS-neutral (the same `com.spotify.client` whether found under macOS Containers or Linux Flatpak), so one pattern works everywhere. Plain strings match whole words of the app key or app name (split on `.`, `-`, `_`, space), case-insensitively: `spotify` excludes `com.spotify.client`, and `dia` excludes Dia but not `media-tool` or `Arcadia`; use `*spo*` for a partial-word match; `*`/`?` are globs. Find app keys with `squeaky categories --tool app-caches`, or use the **App Caches** step's live picker in `config -i` to scan and check/uncheck apps.
 
 > Exclusions are independent of the manual-consent gate: excluding an app removes it entirely, but it never relaxes protection on anything that is kept.
+
+### Project and agent-scratch cleaners (opt in with roots)
+
+Two cleaners are inert until you give them folders in `config.json`; with no `roots` they offer nothing, and `squeaky sizes --json` shows them as not installed.
+
+```json
+"toolSettings": {
+  "project-artifacts": { "roots": ["~/code"], "exclude": ["~/code/keep-me"] },
+  "agent-scratch": { "roots": ["/Volumes/BOLT/tmp"], "activeNames": ["my-live-agent"], "trashDays": 2 }
+}
+```
+
+- **`project-artifacts.roots`** - project folders to scan for `target`, `node_modules`, `.venv`, `.next` and `.turbo` (only beside their manifest or lockfile). An artifact is deleted only when git ignores it and does not track it, no process has the repo as its cwd or maps a binary from it, and its project has been idle (no edited source file, anywhere in the project) for the tier's number of days. Outside a git repo nothing is deleted. A symlinked root is followed once, at the root.
+- **`agent-scratch.roots`** - folders whose idle children (14 days) are moved to `<volume>/.squeaky-trash/<date>`; a second approval purges the trash after `trashDays` (1-2, default 2). `activeNames` are never moved. Setting any root also lets `clean` delete per-session files older than 14 days in `~/.claude/{shell-snapshots,debug,session-env,paste-cache}`.
 
 ---
 
@@ -272,11 +294,11 @@ Persisting a profile writes the `activeProfile` key to your configuration file:
 }
 ```
 
-| Profile | Tiers cleaned |
-|---------|---------------|
-| `conservative` | safe |
-| `balanced` (default) | safe, probably-safe |
-| `aggressive` | safe, probably-safe, caution |
+| Profile              | Tiers cleaned                |
+| -------------------- | ---------------------------- |
+| `conservative`       | safe                         |
+| `balanced` (default) | safe, probably-safe          |
+| `aggressive`         | safe, probably-safe, caution |
 
 ### How Profiles Interact with Configuration
 
@@ -321,11 +343,13 @@ squeaky clean --all --exclude app-caches
 ### Location
 
 The configuration file is stored in:
+
 - **macOS**: `~/Library/Preferences/squeaky-clean/config.json`
 - **Linux**: `~/.config/squeaky-clean/config.json`
 - **Windows**: `%APPDATA%/squeaky-clean/config.json`
 
 Check the exact location on your system:
+
 ```bash
 squeaky config --path
 ```
@@ -390,6 +414,7 @@ squeaky config --path
 You can manually edit the configuration file, but it's recommended to use the CLI commands or interactive wizard to avoid syntax errors.
 
 After manual editing, validate your configuration:
+
 ```bash
 squeaky config
 ```
@@ -401,18 +426,21 @@ squeaky config
 ### Configuration Strategy
 
 #### For New Users
+
 1. Start with the interactive wizard: `squeaky config -i`
 2. Enable only tools you recognize and use
 3. Keep confirmation enabled (`requireConfirmation: true`)
 4. Enable verbose output initially to understand what's happening
 
 #### For Regular Use
+
 1. Disable verbose output for cleaner interface
 2. Enable only tools you use regularly
 3. Consider enabling size reporting for awareness
 4. Set up automation for common tasks
 
 #### For CI/CD Environments
+
 1. Disable colors: `squeaky config --set colors=false`
 2. Disable confirmation for automation
 3. Use specific tool targeting: `--types package-manager,build-tool`
@@ -421,17 +449,20 @@ squeaky config
 ### Tool Selection Guidelines
 
 #### Always Safe to Enable
+
 - **Package Managers**: npm, yarn, pnpm, bun, pip
 - **Build Tools**: webpack, vite, nx, turbo, gradle, flutter
 - **VS Code**: Generally safe and can reclaim significant space
 
 #### Use with Caution
+
 - **Browser tools**: May affect browsing experience
 - **JetBrains IDEs**: May remove useful caches
 - **Docker**: Can remove containers and images you might need
 - **App Caches** (`app-caches`): Discovered caches are tier-gated per category; review `caution`/`manual` items before cleaning, and disable it entirely if you prefer the fast dev-only scan
 
 #### Environment-Specific
+
 - **Xcode**: Only enable on macOS development machines
 - **Android Studio**: Only enable if you do Android development
 - **Flutter**: Only enable if you do Flutter development
@@ -439,11 +470,13 @@ squeaky config
 ### Performance Considerations
 
 #### Size Reporting
+
 - Enable `--sizes` flag when you want detailed information
 - Disable for faster operations in automation
 - Use `squeaky sizes` for size-only reporting
 
 #### Automation
+
 ```bash
 # Fast daily cleanup
 squeaky clean --types package-manager,build-tool --force
@@ -462,6 +495,7 @@ squeaky list --sizes
 ### Common Configuration Issues
 
 #### Configuration Not Applied
+
 ```bash
 # Check if changes were saved
 squeaky config
@@ -471,6 +505,7 @@ squeaky config --reset
 ```
 
 #### Tool Not Working
+
 ```bash
 # Check tool availability
 squeaky doctor
@@ -481,6 +516,7 @@ squeaky config --enable npm
 ```
 
 #### Permission Issues
+
 ```bash
 # Check configuration file permissions
 squeaky config --path
@@ -493,9 +529,11 @@ chmod 644 $(squeaky config --path)
 ### Configuration Migration
 
 #### From v1.x to v2.0
+
 No migration needed - configuration files are compatible.
 
 #### Backup Configuration
+
 ```bash
 # Find config location
 CONFIG_PATH=$(squeaky config --path)
@@ -557,16 +595,13 @@ For non-standard installations, add custom paths (future feature):
 
 ```json
 {
-  "customPaths": [
-    "/custom/path/to/npm-cache",
-    "/another/custom/cache/location"
-  ]
+  "customPaths": ["/custom/path/to/npm-cache", "/another/custom/cache/location"]
 }
 ```
 
 ### Configuration Profiles
 
-> **Note:** This is about maintaining separate configuration *files* per environment. It is unrelated to [cleaning profiles](#cleaning-profiles--safety-tiers) (`conservative`/`balanced`/`aggressive`), which are set with `squeaky profile <name>`.
+> **Note:** This is about maintaining separate configuration _files_ per environment. It is unrelated to [cleaning profiles](#cleaning-profiles--safety-tiers) (`conservative`/`balanced`/`aggressive`), which are set with `squeaky profile <name>`.
 
 For different environments, maintain separate config files:
 
@@ -574,7 +609,7 @@ For different environments, maintain separate config files:
 # Development profile
 cp $(squeaky config --path) ~/.squeaky-dev.json
 
-# Production profile  
+# Production profile
 cp $(squeaky config --path) ~/.squeaky-prod.json
 
 # Switch profiles (manual process)

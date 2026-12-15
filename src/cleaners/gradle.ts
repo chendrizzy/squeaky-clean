@@ -75,17 +75,7 @@ export class GradleCleaner implements CleanerModule {
         category: "Kotlin",
       },
 
-      // Android-specific Gradle caches (if doing Android development)
-      {
-        path: path.join(homeDir, ".gradle", "caches", "transforms-3"),
-        description: "Android transform cache (can be very large)",
-        category: "Android",
-      },
-      {
-        path: path.join(homeDir, ".gradle", "caches", "transforms-2"),
-        description: "Legacy Android transform cache",
-        category: "Android",
-      },
+      // caches/transforms-* live inside ~/.gradle/caches (listed above).
 
       // Project-specific build directories (in current working directory tree)
       {

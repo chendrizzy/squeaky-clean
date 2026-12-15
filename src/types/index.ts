@@ -117,6 +117,8 @@ export interface ClearResult {
   sizeAfter?: number;
   // bytes freed only after backups are released; UB thinning keeps originals for keepBackupsDays
   heldBytes?: number;
+  // where heldBytes sit and how they are released, when not UB backups (clean prints it instead of the UB text)
+  heldNote?: string;
   error?: string;
   clearedPaths: string[];
   clearedCategories?: string[];
@@ -159,6 +161,13 @@ export interface ToolGranularSettings {
   // sizing and tier logic. Orthogonal to the manual-consent gate: excluding an
   // app removes it entirely; it does not relax protection on anything kept.
   exclude?: string[];
+  // project-artifacts only: folders scanned for build output. Empty or unset
+  // means the cleaner offers nothing.
+  roots?: string[];
+  // agent-scratch only: child names never offered, and days (1-2) a moved
+  // folder waits in .squeaky-trash before the purge is offered.
+  activeNames?: string[];
+  trashDays?: number;
 }
 
 export interface UserConfig {
@@ -228,6 +237,11 @@ export interface UserConfig {
     // System temp cleaner. Optional for the same reason; default config
     // enables it. Active-task-aware, so default-on stays safe.
     tmp?: boolean;
+    // Build output under configured project roots; offers nothing until
+    // toolSettings["project-artifacts"].roots is set.
+    "project-artifacts"?: boolean;
+    // Agent scratch under toolSettings["agent-scratch"].roots; inert without them.
+    "agent-scratch"?: boolean;
   };
 
   // Granular tool settings (new)

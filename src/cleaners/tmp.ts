@@ -201,7 +201,7 @@ interface WalkResult {
   size: number;
 }
 
-interface WalkBudget {
+export interface WalkBudget {
   deadline: number;
   nodesLeft: number;
 }
@@ -220,6 +220,9 @@ export async function analyzeTree(
   now: number,
   budget: WalkBudget,
   fs: TmpFs = realFs,
+  // agent-scratch moves/deletes whole trees: rename and rm never follow a
+  // nested link, so it may count links as leaves instead of refusing.
+  opts: { allowNestedSymlinks?: boolean } = {},
 ): Promise<WalkResult> {
   let newest = 0;
   let size = 0;
@@ -274,7 +277,9 @@ export async function analyzeTree(
       // as a link (never follows it), but rather than reason about that we
       // refuse anything that is not a plain, self-contained subtree — and we
       // never want to remove a link a live process may still depend on.
-      if (cst.isSymbolicLink()) return "nested-symlink";
+      if (cst.isSymbolicLink() && !opts.allowNestedSymlinks) {
+        return "nested-symlink";
+      }
       const reason = await visit(child, cst, depth + 1);
       if (reason) return reason;
     }

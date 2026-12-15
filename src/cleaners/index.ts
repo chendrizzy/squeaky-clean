@@ -58,6 +58,8 @@ import universalBinaryCleaner from "./universalBinary";
 import shipitCleaner from "./shipit";
 import appCachesCleaner from "./appCacheDiscovery";
 import tmpCleaner from "./tmp";
+import projectArtifactsCleaner from "./projectArtifacts";
+import agentScratchCleaner from "./agentScratch";
 
 /** App thinning rewrites installed apps, so `clean` runs it only when --include names it; `squeaky ub` is its command. */
 const OPT_IN_ONLY = "universal-binary";
@@ -116,6 +118,8 @@ export class CacheManager {
     this.cleaners.set("shipit", shipitCleaner);
     this.cleaners.set("app-caches", appCachesCleaner);
     this.cleaners.set("tmp", tmpCleaner);
+    this.cleaners.set("project-artifacts", projectArtifactsCleaner);
+    this.cleaners.set("agent-scratch", agentScratchCleaner);
   }
 
   /**

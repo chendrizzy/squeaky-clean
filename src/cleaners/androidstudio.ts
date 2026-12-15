@@ -75,7 +75,6 @@ export class AndroidStudioCleaner implements CleanerModule {
         path.join(homeDir, "Library", "Logs", "AndroidStudio*"),
         path.join(homeDir, "Library", "Preferences", "AndroidStudio*"),
         path.join(homeDir, ".android"),
-        path.join(homeDir, ".gradle", "caches"),
       ];
 
       for (const cachePath of macPaths) {
@@ -106,7 +105,6 @@ export class AndroidStudioCleaner implements CleanerModule {
         path.join(homeDir, "AppData", "Local", "Google", "AndroidStudio*"),
         path.join(homeDir, "AppData", "Roaming", "Google", "AndroidStudio*"),
         path.join(homeDir, ".android"),
-        path.join(homeDir, ".gradle", "caches"),
       ];
 
       for (const cachePath of windowsPaths) {
@@ -136,7 +134,6 @@ export class AndroidStudioCleaner implements CleanerModule {
         path.join(homeDir, ".config", "Google", "AndroidStudio*"),
         path.join(homeDir, ".local", "share", "Google", "AndroidStudio*"),
         path.join(homeDir, ".android"),
-        path.join(homeDir, ".gradle", "caches"),
       ];
 
       for (const cachePath of linuxPaths) {

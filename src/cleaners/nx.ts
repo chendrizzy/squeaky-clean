@@ -11,6 +11,7 @@ import { pathExists, getDirectorySize, safeRmrf } from "../utils/fs";
 import execa from "execa";
 import { printVerbose, symbols } from "../utils/cli";
 import { commandExists } from "../utils/which";
+import { isInsideProjectArtifact } from "./projectArtifacts";
 
 export class NxCleaner implements CleanerModule {
   name = "nx";
@@ -97,6 +98,8 @@ export class NxCleaner implements CleanerModule {
           ];
 
           for (const cacheLocation of cacheLocations) {
+            // project-artifacts owns the whole node_modules under its roots.
+            if (isInsideProjectArtifact(cacheLocation)) continue;
             if (await pathExists(cacheLocation)) {
               // For dist folders, only include if it's actually an NX workspace
               if (cacheLocation.endsWith("dist")) {
