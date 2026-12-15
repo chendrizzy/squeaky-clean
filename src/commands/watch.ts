@@ -603,7 +603,8 @@ function planPlist(d: WatchCmdDeps, lenient: boolean): string {
     r = resolveRuntime(rt.execPath, rt.cliPath);
   } catch (e) {
     if (!lenient) throw e;
-    printWarning(`install would refuse: ${(e as Error).message}`);
+    // stderr: stdout carries only the plist, so it can be saved and plutil-linted.
+    console.error(`warning: install would refuse: ${(e as Error).message}`);
     r = { node: rt.execPath, cli: rt.cliPath };
   }
   return buildPlist(watchSpec(r, os.homedir(), d.launchd().logsDir));

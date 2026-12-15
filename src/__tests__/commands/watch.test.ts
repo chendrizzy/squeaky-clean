@@ -373,4 +373,25 @@ describe("watch pause / resume / install --print-plist", () => {
       /<string>watch<\/string>\s*<string>check<\/string>\s*<string>--background<\/string>/,
     );
   });
+
+  it("install --print-plist sends a refused-runtime warning to stderr, keeping stdout a pure plist", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const t = deps({
+        runtime: () => ({
+          execPath: "/Volumes/Ext/node/bin/node",
+          cliPath: "/Volumes/Ext/squeaky/dist/cli.js",
+        }),
+        launchd: () => ({ logsDir: "/logs" }) as unknown as LaunchdDeps,
+      });
+      expect(await watchInstallCommand({ printPlist: true }, t.d)).toBe(0);
+      expect(t.lines.join("\n").trimStart().startsWith("<?xml")).toBe(true);
+      expect(log).not.toHaveBeenCalled();
+      expect(err.mock.calls.join(" ")).toMatch(/install would refuse/);
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+    }
+  });
 });
