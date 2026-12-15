@@ -41,8 +41,8 @@ const volumeSchema = z
     id: z.string().min(1),
     label: z.string().optional(),
     thresholdGiB: z.number().positive().optional(),
-    // 2-4 are P4/P5 levels: rejected until they exist
-    level: z.union([z.literal(0), z.literal(1)]).default(1),
+    // 3-4 are P5 levels: rejected until they exist
+    level: z.union([z.literal(0), z.literal(1), z.literal(2)]).default(1),
     excludeCleaners: z.array(z.string()).default([]),
   })
   .passthrough();
@@ -61,9 +61,19 @@ export const diskWatchSchema = z
       .object({
         renotifyHours: z.number().positive().default(24),
         rearmMarginPct: z.number().min(0).max(100).default(10),
+        /** default defer length, and the cap for a defer without a TTY */
+        snoozeHours: z.number().min(1).max(168).default(4),
+        /** below this, no plan is queued and the banner says "nothing safe" */
+        minUsefulGiB: z.number().min(0.1).max(1000).default(1),
       })
       .passthrough()
-      .default({ renotifyHours: 24, rearmMarginPct: 10 }),
+      // zod 4 returns a .default() value unparsed: list every key
+      .default({
+        renotifyHours: 24,
+        rearmMarginPct: 10,
+        snoozeHours: 4,
+        minUsefulGiB: 1,
+      }),
     volumes: z.array(volumeSchema).default([]),
   })
   .passthrough();

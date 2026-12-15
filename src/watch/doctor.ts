@@ -41,6 +41,21 @@ export interface DoctorDeps {
   eventsLog: string;
   runningVersion: string;
   brewVersion: () => Promise<string | null>;
+  /** P4, all optional so P3 callers keep working; each is skipped when absent. */
+  now?: () => number;
+  /** raw audit.jsonl text and its size, or null when there is no file */
+  readAudit?: () => Promise<{ text: string; size: number } | null>;
+  /** audit.ts verifyChain (pure) */
+  verifyAudit?: (text: string) => {
+    ok: boolean;
+    entries: { type: string; planId?: string }[];
+    brokenAt?: number;
+    tornTail?: boolean;
+  };
+  /** raw queue.json text, or null when absent */
+  readQueue?: () => Promise<string | null>;
+  /** review needs agent.lock, which lives in the agent home (BOLT) */
+  agentHome?: () => Promise<{ path: string; reachable: boolean }>;
 }
 
 const LOG_WARN_BYTES = 5 * 1024 * 1024;
@@ -180,6 +195,64 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorCheck[]> {
     if (size !== null && size > LOG_WARN_BYTES)
       add(name, "warn", `${size} bytes (over 5 MB): ${p}`);
     else add(name, "ok", `${size ?? 0} bytes: ${p}`);
+  }
+
+  if (d.readAudit && d.verifyAudit) {
+    const a = await d.readAudit();
+    if (a) {
+      const v = d.verifyAudit(a.text);
+      const kb = `${Math.round(a.size / 1024)} KB`;
+      if (!v.ok) add("audit chain", "fail", `BROKEN at seq ${v.brokenAt}`);
+      else if (v.tornTail)
+        add("audit chain", "warn", "torn tail (repaired on next write)");
+      else if (a.size > LOG_WARN_BYTES)
+        add(
+          "audit chain",
+          "warn",
+          `ok (${v.entries.length} entries), ${kb}: over 5 MB`,
+        );
+      else add("audit chain", "ok", `ok (${v.entries.length} entries, ${kb})`);
+      const ended = new Set(
+        v.entries
+          .filter((e) => e.type === "run-end" || e.type === "run-incomplete")
+          .map((e) => e.planId),
+      );
+      for (const e of v.entries)
+        if (e.type === "run-start" && !ended.has(e.planId))
+          add("audit run", "warn", `run-start without run-end: ${e.planId}`);
+    } else add("audit chain", "ok", "no audit log yet");
+  }
+
+  if (d.readQueue) {
+    const raw = await d.readQueue();
+    if (raw === null) add("queue", "ok", "no queue.json yet");
+    else {
+      try {
+        const plans = (JSON.parse(raw) as { plans?: { expiresAt?: string }[] })
+          .plans;
+        if (!Array.isArray(plans)) throw new Error("no plans array");
+        const now = (d.now ?? Date.now)();
+        const live = plans.filter((p) => Date.parse(p.expiresAt ?? "") > now);
+        add(
+          "queue",
+          "ok",
+          `${live.length} live, ${plans.length - live.length} expired plan(s)`,
+        );
+      } catch (e) {
+        add("queue", "fail", `queue.json unreadable: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  if (d.agentHome) {
+    const h = await d.agentHome();
+    add(
+      "agent home",
+      h.reachable ? "ok" : "warn",
+      h.reachable
+        ? `review needs ${h.path}: reachable`
+        : `review needs ${h.path}: offline (is BOLT mounted?)`,
+    );
   }
 
   add(
