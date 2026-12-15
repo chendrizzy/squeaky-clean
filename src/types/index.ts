@@ -162,6 +162,10 @@ export interface ToolGranularSettings {
   // project-artifacts only: folders scanned for build output. Empty or unset
   // means the cleaner offers nothing.
   roots?: string[];
+  // agent-scratch only: child names never offered, and days (1-2) a moved
+  // folder waits in .squeaky-trash before the purge is offered.
+  activeNames?: string[];
+  trashDays?: number;
 }
 
 export interface UserConfig {
@@ -234,6 +238,8 @@ export interface UserConfig {
     // Build output under configured project roots; offers nothing until
     // toolSettings["project-artifacts"].roots is set.
     "project-artifacts"?: boolean;
+    // Agent scratch under toolSettings["agent-scratch"].roots; inert without them.
+    "agent-scratch"?: boolean;
   };
 
   // Granular tool settings (new)
