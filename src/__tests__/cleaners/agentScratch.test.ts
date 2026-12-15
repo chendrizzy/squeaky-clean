@@ -156,4 +156,46 @@ describe("agent-scratch", () => {
     expect(cat?.matched).toBe(true);
     expect(cat?.paths).toEqual([`${HOME}/.claude/shell-snapshots/old.sh`]);
   });
+
+  it("per-volume lines count only deleted bytes; moved (held) bytes are not freed", async () => {
+    vol.fromJSON({ [`${HOME}/.claude/debug/old.log`]: "x".repeat(50) });
+    const c = new AgentScratchCleaner({
+      now: () => NOW,
+      home: () => HOME,
+      settings: () => ({ roots: [ROOT], activeNames: [], trashDays: 2 }),
+      devOf: async (p) => (p === "/" ? 0 : 1),
+      mountRootOf: async () => ROOT,
+    });
+    const move = `agent-scratch:${ROOT}/old-run`;
+    const del = "agent-scratch:claude-debug";
+    const r = await c.clearByCategory(
+      [move, del],
+      false,
+      undefined,
+      undefined,
+      [move],
+    );
+    expect(r.heldBytes).toBeGreaterThan(0);
+    expect(r.heldNote).toContain(".squeaky-trash");
+    const freed = (r.sizeBefore ?? 0) - (r.sizeAfter ?? 0);
+    expect(freed).toBeGreaterThan(0);
+    expect(freed).toBeLessThan(r.sizeBefore ?? 0); // held bytes are not freed
+    const sum = Object.values(r.volumeBreakdown ?? {}).reduce(
+      (a, b) => a + b,
+      0,
+    );
+    expect(sum).toBe(freed);
+    expect(vol.existsSync(`${HOME}/.claude/debug/old.log`)).toBe(false);
+    expect(vol.existsSync(`${ROOT}/old-run`)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "linux")(
+    "matches activeNames case-insensitively on case-insensitive filesystems",
+    async () => {
+      const cats = await cleaner({
+        activeNames: ["KEEP-ME"],
+      }).getCacheCategories();
+      expect(ids(cats)).not.toContain(`agent-scratch:${ROOT}/keep-me`);
+    },
+  );
 });

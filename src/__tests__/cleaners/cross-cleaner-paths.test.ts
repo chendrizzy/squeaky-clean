@@ -51,6 +51,11 @@ vi.mock("execa", () => ({
 }));
 
 import { CacheManager } from "../../cleaners";
+import { config } from "../../config";
+import cargo from "../../cleaners/cargo";
+import turbo from "../../cleaners/turbo";
+import nx from "../../cleaners/nx";
+import vite from "../../cleaners/vite";
 
 const DYNAMIC = new Set(["app-caches", "universal-binary", "tmp"]);
 
@@ -124,4 +129,51 @@ describe("cross-cleaner path overlap", () => {
             clashes.push(`${name}: ${a} inside ${b}`);
     expect(clashes).toEqual([]);
   }, 60000);
+});
+
+describe("project-artifacts roots: other cleaners defer (mutation guard)", () => {
+  const cwd = process.cwd();
+  const withRoots = (roots: string[]) =>
+    vi.spyOn(config, "get").mockReturnValue({
+      toolSettings: { "project-artifacts": { roots } },
+    } as never);
+
+  async function paths(c: {
+    getCacheCategories?: () => Promise<Array<{ paths?: string[] }>>;
+    getCacheInfo(): Promise<{ paths?: string[] }>;
+  }): Promise<string[]> {
+    const out = new Set<string>();
+    for (const p of (await c.getCacheInfo()).paths ?? []) out.add(norm(p));
+    for (const cat of (await c.getCacheCategories?.()) ?? [])
+      for (const p of cat.paths ?? []) out.add(norm(p));
+    return [...out];
+  }
+
+  it("cargo lists cwd/target only when no root covers it", async () => {
+    const target = norm(`${cwd}/target`);
+    withRoots([]);
+    expect(await paths(cargo)).toContain(target);
+    withRoots([cwd]);
+    expect(await paths(cargo)).not.toContain(target);
+  });
+
+  it.each([
+    ["turbo", turbo, ".turbo"],
+    ["nx", nx, "node_modules/.cache/nx"],
+    ["vite", vite, "node_modules/.vite"],
+  ])(
+    "%s lists a project's %s only when no root covers it",
+    async (_n, c, rel) => {
+      vol.reset();
+      vol.mkdirSync(`${cwd}/proj/.turbo`, { recursive: true });
+      vol.mkdirSync(`${cwd}/proj/node_modules/.cache/nx`, { recursive: true });
+      vol.mkdirSync(`${cwd}/proj/node_modules/.vite`, { recursive: true });
+      vol.writeFileSync(`${cwd}/proj/package.json`, "{}");
+      const want = norm(`${cwd}/proj/${rel}`);
+      withRoots([]);
+      expect(await paths(c as never)).toContain(want);
+      withRoots([cwd]);
+      expect(await paths(c as never)).not.toContain(want);
+    },
+  );
 });

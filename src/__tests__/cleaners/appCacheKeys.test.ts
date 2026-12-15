@@ -37,11 +37,14 @@ describe("matchesExclude", () => {
     expect(matchesExclude("com.google.chrome", ["com.apple.*"])).toBe(false);
   });
 
-  it("matches plain patterns as a case-insensitive whole name, never a substring", () => {
+  it("matches plain patterns as case-insensitive whole tokens, never a partial word", () => {
     expect(matchesExclude("com.spotify.client", ["COM.Spotify.Client"])).toBe(
       true,
     );
-    expect(matchesExclude("com.spotify.client", ["spotify"])).toBe(false);
+    // backward compat: pre-token configs like ["spotify"] keep protecting the app
+    expect(matchesExclude("com.spotify.client", ["spotify"])).toBe(true);
+    expect(matchesExclude("com.ableton.live", ["ableton"])).toBe(true);
+    expect(matchesExclude("com.spotify.client", ["spot"])).toBe(false);
     expect(matchesExclude("com.spotify.client", ["*spotify*"])).toBe(true);
   });
 

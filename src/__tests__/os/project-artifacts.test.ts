@@ -41,7 +41,8 @@ describe.skipIf(!hasTools)("project-artifacts on a real git repo", () => {
   let target: string;
 
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "sq-pa-"));
+    // realpath: roots are scanned by real path (/var -> /private/var on macOS)
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sq-pa-")));
     repo = path.join(root, "proj");
     target = path.join(repo, "target");
     fs.mkdirSync(path.join(target, "debug"), { recursive: true });
@@ -75,6 +76,13 @@ describe.skipIf(!hasTools)("project-artifacts on a real git repo", () => {
 
   it("skips an artifact folder with tracked files", async () => {
     git(repo, "add", ".");
+    git(repo, "commit", "-qm", "init");
+    expect(await clearIt()).toEqual([]);
+    expect(fs.existsSync(path.join(target, "debug", "bin"))).toBe(true);
+  });
+
+  it("skips an untracked artifact that is not gitignored", async () => {
+    git(repo, "add", "Cargo.toml");
     git(repo, "commit", "-qm", "init");
     expect(await clearIt()).toEqual([]);
     expect(fs.existsSync(path.join(target, "debug", "bin"))).toBe(true);

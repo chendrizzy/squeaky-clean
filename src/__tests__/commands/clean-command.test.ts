@@ -508,6 +508,31 @@ describe("clean command", () => {
     expect(countMatches(output, /^Held in backups: 2\.5 GB \(/)).toBe(1);
   });
 
+  it("real run: agent-scratch held bytes say trash, never the UB prune text", async () => {
+    const { cleanCommand } = await import("../../commands/clean.js");
+    vi.mocked(cacheManager.cleanAllCaches).mockResolvedValue([
+      npmResult,
+      {
+        name: "agent-scratch",
+        success: true,
+        sizeBefore: GB,
+        sizeAfter: GB,
+        heldBytes: GB,
+        heldNote: "held in .squeaky-trash (freed when the trash is purged)",
+        clearedPaths: ["/mock/scratch/run"],
+      },
+    ]);
+
+    await cleanCommand({ include: "npm,agent-scratch", force: true } as any);
+    const output = getConsoleOutput();
+
+    expect(output).toMatch(
+      /^agent-scratch: 1\.0 GB held in \.squeaky-trash \(freed when the trash is purged\)/m,
+    );
+    expect(output).not.toContain("squeaky ub prune");
+    expect(output).not.toMatch(/Held in backups/);
+  });
+
   it("prints the held line even when nothing else was freed", async () => {
     const { cleanCommand } = await import("../../commands/clean.js");
     vi.mocked(cacheManager.cleanAllCaches).mockResolvedValue([ubResult]);

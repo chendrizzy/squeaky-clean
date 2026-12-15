@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { SafetyTier } from "../types";
@@ -30,6 +31,8 @@ interface PathContext {
   segments: string[];
   /** Lowercase basename (last segment). */
   base: string;
+  /** Original-case path, for rules that must touch the filesystem. */
+  raw: string;
 }
 
 type RulePredicate = (ctx: PathContext) => boolean;
@@ -53,6 +56,42 @@ const full =
   (re: RegExp): RulePredicate =>
   (ctx) =>
     re.test(ctx.full);
+
+const existsNoFollow = (p: string): boolean => {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * True for `<App Support>/<app>/Cache` and `<app>/<profile>/Cache` only when a
+ * Chromium marker sits beside it (Code Cache/GPUCache next to it, or a
+ * `Local State` in the app or profile dir), so an arbitrary app's own
+ * `Cache` folder (Ableton, Dropbox, ...) stays unclassified.
+ */
+const isChromiumLayoutCache = (ctx: PathContext): boolean => {
+  if (ctx.base !== "cache") return false;
+  const dir = path.dirname(ctx.raw);
+  return (
+    existsNoFollow(path.join(dir, "Code Cache")) ||
+    existsNoFollow(path.join(dir, "GPUCache")) ||
+    existsNoFollow(path.join(dir, "Local State")) ||
+    existsNoFollow(path.join(path.dirname(dir), "Local State"))
+  );
+};
+
+/** Chromium holds `SingletonLock` in its user-data dir while the app runs
+ * (a stale one after a crash also counts: fail closed). */
+const chromiumAppRunning = (ctx: PathContext): boolean => {
+  const dir = path.dirname(ctx.raw);
+  return (
+    existsNoFollow(path.join(dir, "SingletonLock")) ||
+    existsNoFollow(path.join(path.dirname(dir), "SingletonLock"))
+  );
+};
 
 /**
  * Ordered, first-match-wins classification rules. Priority:
@@ -413,12 +452,24 @@ const RULES: ClassificationRule[] = [
       "Crash/diagnostic reports; discovery offers only files over 14 days old",
   },
   {
-    // Chromium/Electron HTTP and service-worker caches under App Support
-    // (browsers and chat apps are caught by the caution rules above).
+    // Same Chromium/Electron cache while its app holds SingletonLock: the
+    // scan cannot spawn a process check, so fail closed to caution.
     test: (ctx) =>
       ctx.full.includes("/application support/") &&
       !ctx.full.includes("/application support/caches/") &&
-      (ctx.base === "cache" ||
+      isChromiumLayoutCache(ctx) &&
+      chromiumAppRunning(ctx),
+    verdict: "caution",
+    reason: "Chromium/Electron cache of a running (or locked) app",
+  },
+  {
+    // Chromium/Electron HTTP and service-worker caches under App Support
+    // (browsers and chat apps are caught by the caution rules above). Needs a
+    // Chromium marker, so other apps' own Cache folders stay unmatched.
+    test: (ctx) =>
+      ctx.full.includes("/application support/") &&
+      !ctx.full.includes("/application support/caches/") &&
+      (isChromiumLayoutCache(ctx) ||
         /\/service worker\/cachestorage$/.test(ctx.full)),
     verdict: "probably-safe",
     reason: "Chromium/Electron HTTP or service-worker cache; regenerated",
@@ -469,6 +520,7 @@ export function classifyCachePath(absolutePath: string): RuleMatch {
     full: normalized,
     segments,
     base: segments[segments.length - 1] ?? "",
+    raw: absolutePath,
   };
 
   for (const rule of RULES) {

@@ -87,12 +87,34 @@ export function appKeyForRelId(relId: string): string {
   return slugSegment(parts.length > 1 ? parts[1] : parts[0]);
 }
 
+/** lstat-based: Chromium's SingletonLock is a (often dangling) symlink. */
+async function pathExistsNoFollow(p: string): Promise<boolean> {
+  try {
+    await fsp.lstat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const NAME_SPLIT = /[.\-_\s]+/;
+
+/** True when `needle` tokens appear as a contiguous run inside `hay` tokens. */
+function hasTokenRun(hay: string[], needle: string[]): boolean {
+  for (let i = 0; i + needle.length <= hay.length; i++) {
+    if (needle.every((t, j) => hay[i + j] === t)) return true;
+  }
+  return false;
+}
+
 /**
  * Match an app against a user exclude pattern. Plain patterns are a
- * case-insensitive EXACT match on the (slugged) appKey or the display name,
- * never a substring: "dia" excludes Dia but not "media-tool" or "Arcadia".
- * Patterns containing * or ? are globbed via minimatch for deliberate
- * wildcards ("com.apple.*").
+ * case-insensitive match on WHOLE TOKENS of the (slugged) appKey or display
+ * name (split on . - _ space): "spotify" still excludes com.spotify.client
+ * (as it did when this was a substring match, so saved configs keep
+ * protecting their apps) and "dia" excludes Dia, but "dia" never matches
+ * "media-tool" or "Arcadia". Patterns containing * or ? are globbed via
+ * minimatch for deliberate wildcards ("com.apple.*").
  */
 export function matchesExclude(
   appKey: string,
@@ -106,7 +128,10 @@ export function matchesExclude(
     if (!p) return false;
     if (p.includes("*") || p.includes("?"))
       return names.some((n) => minimatch(n, p));
-    return names.includes(p);
+    const needle = p.split(NAME_SPLIT).filter(Boolean);
+    return names.some(
+      (n) => n === p || hasTokenRun(n.split(NAME_SPLIT), needle),
+    );
   });
 }
 
@@ -448,6 +473,10 @@ export class AppCacheDiscoveryCleaner extends BaseCleaner {
         if (["caches", "google"].includes(app.toLowerCase())) continue;
         for (const nested of [[], ["User Data"], ["Brave-Browser"]]) {
           const base = path.join(root, app, ...nested);
+          // Chromium's SingletonLock marks a running (or crashed) browser:
+          // skip its profiles, fail closed, since scans cannot spawn ps.
+          if (await pathExistsNoFollow(path.join(base, "SingletonLock")))
+            continue;
           for (const profile of await listSubdirs(base, true)) {
             if (!/^(Default|Profile \d+)$/.test(profile)) continue;
             for (const kind of kinds) {

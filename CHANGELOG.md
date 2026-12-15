@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **App-caches breakdown & grouping** - the system-wide `app-caches` cleaner now surfaces a per-app breakdown instead of one opaque line
   - `clean --dry-run` shows a collapsed summary (`5.2 GB · 18 caches · 6 apps · top: …`); add `-v` to expand the full grouped tree
   - `--group-by` (on `clean` and `categories`) accepts a single axis or an ordered **hierarchy** (e.g. `tier,kind,app`) or `none`; the breakdown nests one level per axis. Default is `tier → kind → app`, configurable via `toolSettings.app-caches.display.groupBy`
-  - `toolSettings.app-caches.display` (`expand`, `groupBy`, `topN`) and `exclude` (appKey globs such as `com.apple.*` or `spotify`) are configurable from `config -i` or `config.json`
+  - `toolSettings.app-caches.display` (`expand`, `groupBy`, `topN`) and `exclude` (appKey globs such as `com.apple.*`, or a plain whole word such as `spotify`, which matches `com.spotify.client`) are configurable from `config -i` or `config.json`
   - Excludes are applied during discovery before sizing and are orthogonal to the manual-consent gate (excluding an app never relaxes protection on anything kept)
   - `--json` now emits a real machine-readable object for `clean` (including the per-category breakdown) with all human banners suppressed
   - `categories` and `clean -v` now share a single renderer

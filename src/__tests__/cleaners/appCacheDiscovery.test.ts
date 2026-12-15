@@ -371,6 +371,7 @@ describe("disk-watch rules discovery", () => {
       [`${A}/BraveSoftware/Brave-Browser/Default/Service Worker/CacheStorage/f`]:
         "x",
       [`${A}/Microsoft Edge/Default/Code Cache/f`]: "x",
+      [`${A}/SomeElectron/Local State`]: "{}", // Chromium marker for the rules
       [`${A}/SomeElectron/Default/Cache/f`]: "x",
       [`${A}/SomeElectron/Cache/f`]: "x",
       [`${A}/Google/Chrome/Default/Cache/f`]: "x",
@@ -400,6 +401,18 @@ describe("disk-watch rules discovery", () => {
     expect(byPath(`${A}/SomeElectron/Default/Cache`)?.appKey).toBe(
       "someelectron",
     );
+  });
+
+  it("skips a Chromium-family browser's profiles while SingletonLock is held", async () => {
+    const A = `${H}/Library/Application Support`;
+    vol.fromJSON({
+      [`${A}/Vivaldi/Default/Cache/f`]: "x",
+      [`${A}/Opera/Default/Cache/f`]: "x",
+    });
+    vol.symlinkSync("host-1", `${A}/Vivaldi/SingletonLock`); // dangling, as Chromium leaves it
+    const paths = (await discover()).flatMap((c) => c.paths);
+    expect(paths).toContain(`${A}/Opera/Default/Cache`);
+    expect(paths.some((p) => p.includes("Vivaldi"))).toBe(false);
   });
 
   it("offers only DiagnosticReports files older than 14 days, file by file", async () => {

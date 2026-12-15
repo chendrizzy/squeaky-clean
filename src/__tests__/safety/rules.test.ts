@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as fs from "fs";
 import * as os from "os";
+import * as path from "path";
 import {
   classifyCachePath,
   getDiscoveryRoots,
@@ -300,16 +302,55 @@ describe("disk-watch allowlist rules (probably-safe, matched)", () => {
     expect(classifyCachePath(`${H}/.cache/other/mole`).matched).toBe(false);
   });
 
-  it("classifies Electron Cache and Service Worker/CacheStorage as matched probably-safe", () => {
-    for (const p of [
-      `${H}/Library/Application Support/SomeElectron/Cache`,
-      `${H}/Library/Application Support/SomeElectron/Default/Cache`,
-      `${H}/Library/Application Support/SomeElectron/Service Worker/CacheStorage`,
-    ]) {
-      const r = classifyCachePath(p);
-      expect(r.verdict).toBe("probably-safe");
+  describe("Chromium/Electron cache rule (filesystem markers)", () => {
+    let tmp: string;
+    const mk = (...parts: string[]): string => {
+      const d = path.join(tmp, "Library", "Application Support", ...parts);
+      fs.mkdirSync(d, { recursive: true });
+      return d;
+    };
+    beforeEach(() => {
+      tmp = "/mem-rules-home"; // fs is memfs under the unit setup
+    });
+    afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+    it("matches Cache beside a Chromium marker and Service Worker/CacheStorage", () => {
+      mk("SomeElectron", "GPUCache");
+      mk("OtherElectron");
+      fs.writeFileSync(
+        path.join(tmp, "Library/Application Support/OtherElectron/Local State"),
+        "{}",
+      );
+      mk("OtherElectron", "Default", "Cache");
+      for (const p of [
+        mk("SomeElectron", "Cache"),
+        mk("OtherElectron", "Default", "Cache"),
+        mk("SomeElectron", "Service Worker", "CacheStorage"),
+      ]) {
+        const r = classifyCachePath(p);
+        expect(r.verdict, p).toBe("probably-safe");
+        expect(r.matched, p).toBe(true);
+      }
+    });
+
+    it("leaves a non-Chromium app's Cache (Ableton) unmatched", () => {
+      const r = classifyCachePath(mk("Ableton", "Cache"));
+      expect(r.matched).toBe(false);
+    });
+
+    it("falls to caution while SingletonLock is held (even dangling)", () => {
+      mk("SomeElectron", "GPUCache");
+      const cache = mk("SomeElectron", "Cache");
+      const lock = path.join(path.dirname(cache), "SingletonLock");
+      try {
+        fs.symlinkSync("host-12345", lock);
+      } catch {
+        fs.writeFileSync(lock, "");
+      }
+      const r = classifyCachePath(cache);
+      expect(r.verdict).toBe("caution");
       expect(r.matched).toBe(true);
-    }
+    });
   });
 
   it("treats Dawn*Cache as safe", () => {

@@ -117,6 +117,8 @@ export interface ClearResult {
   sizeAfter?: number;
   // bytes freed only after backups are released; UB thinning keeps originals for keepBackupsDays
   heldBytes?: number;
+  // where heldBytes sit and how they are released, when not UB backups (clean prints it instead of the UB text)
+  heldNote?: string;
   error?: string;
   clearedPaths: string[];
   clearedCategories?: string[];

@@ -13,6 +13,7 @@ import { commandExists } from "../utils/which";
 import { BaseCleaner } from "./BaseCleaner";
 import { statSync, existsSync } from "fs";
 import { minimatch } from "minimatch";
+import { isInsideProjectArtifact } from "./projectArtifacts";
 
 export class NpmEnhancedCleaner extends BaseCleaner {
   name = "npm";
@@ -46,7 +47,9 @@ export class NpmEnhancedCleaner extends BaseCleaner {
 
     while (currentDir !== rootDir && depth < maxDepth) {
       for (const cachePath of commonCachePaths) {
-        paths.push(path.join(currentDir, cachePath));
+        const full = path.join(currentDir, cachePath);
+        // project-artifacts owns the whole node_modules under its roots.
+        if (!isInsideProjectArtifact(full)) paths.push(full);
       }
       currentDir = path.dirname(currentDir);
       depth++;

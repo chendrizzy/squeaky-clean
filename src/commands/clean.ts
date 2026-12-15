@@ -361,6 +361,7 @@ function renderCleanResults(
         sizeAfter: result.sizeAfter ?? 0,
         freed,
         heldBytes: result.heldBytes ?? 0,
+        heldNote: result.heldNote,
         categories: result.categoryBreakdown?.map((c) => ({
           id: c.id,
           name: c.name,
@@ -389,7 +390,9 @@ function renderCleanResults(
     const held = result.heldBytes || 0;
     if (held > 0) {
       printSuccess(
-        `${result.name}: ${formatSizeWithColor(held)} ${ctx.dryRun ? "estimated savings; originals are kept as backups first" : "held in backups"} (${BACKUP_RELEASE})`,
+        result.heldNote
+          ? `${result.name}: ${formatSizeWithColor(held)} ${ctx.dryRun ? "would be " : ""}${result.heldNote}`
+          : `${result.name}: ${formatSizeWithColor(held)} ${ctx.dryRun ? "estimated savings; originals are kept as backups first" : "held in backups"} (${BACKUP_RELEASE})`,
       );
     }
     // a run can succeed and still report what it skipped (universal-binary's low-space refusals among them)
@@ -695,9 +698,19 @@ export async function cleanCommand(options: CommandOptions): Promise<void> {
       }
 
       if (totalHeld > 0) {
-        printInfo(
-          `${dryRun ? "Would be held" : "Held"} in backups: ${formatSizeWithColor(totalHeld)} (${BACKUP_RELEASE})`,
-        );
+        const verb = dryRun ? "Would be held" : "Held";
+        const noted = results.filter((r) => r.heldNote && r.heldBytes);
+        const noteBytes = noted.reduce((n, r) => n + (r.heldBytes || 0), 0);
+        if (totalHeld - noteBytes > 0) {
+          printInfo(
+            `${verb} in backups: ${formatSizeWithColor(totalHeld - noteBytes)} (${BACKUP_RELEASE})`,
+          );
+        }
+        for (const r of noted) {
+          printInfo(
+            `${verb}: ${formatSizeWithColor(r.heldBytes || 0)} (${r.name}) - ${r.heldNote}`,
+          );
+        }
       }
 
       if (errorCount > 0) {

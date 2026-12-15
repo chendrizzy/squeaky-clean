@@ -28,6 +28,7 @@ interface Fakes {
   lsof?: RunResult | Error;
   revParse?: RunResult;
   lsFiles?: RunResult;
+  checkIgnore?: RunResult;
 }
 
 function fakeRun(f: Fakes = {}) {
@@ -43,6 +44,8 @@ function fakeRun(f: Fakes = {}) {
         f.revParse ?? { stdout: `${dir}\n${dir}/.git\n`, stderr: "", code: 0 }
       );
     }
+    if (args.includes("check-ignore"))
+      return f.checkIgnore ?? { stdout: "", stderr: "", code: 0 };
     if (args.includes("ls-files"))
       return f.lsFiles ?? { stdout: "", stderr: "", code: 0 };
     throw new Error(`unexpected ${cmd} ${args.join(" ")}`);
@@ -171,12 +174,67 @@ describe("project-artifacts scan", () => {
     expect(cat.safety).toBe("caution");
   });
 
-  it("idle clock uses the newest top-level project file", async () => {
+  it("idle clock sees sources in subdirectories, not just top-level files", async () => {
+    mk({
+      "/r/a/Cargo.toml": 200,
+      "/r/a/target/x": 200,
+      "/r/a/src/deep/main.rs": 3,
+    });
+    const { c } = make();
+    const [cat] = await c.getCacheCategories();
+    expect(cat.ageInDays).toBe(3);
+    expect(cat.safety).toBe("caution");
+  });
+
+  it("uses an old source file's age when it is the newest", async () => {
     mk({ "/r/a/Cargo.toml": 200, "/r/a/target/x": 200, "/r/a/main.rs": 40 });
     const { c } = make();
     const [cat] = await c.getCacheCategories();
     expect(cat.ageInDays).toBe(40);
     expect(cat.safety).toBe("probably-safe");
+  });
+
+  it("source walk skips artifact folders and .git", async () => {
+    mk({
+      "/r/a/Cargo.toml": 200,
+      "/r/a/target/x": 200,
+      "/r/a/.git/HEAD": 0,
+      "/r/a/node_modules/m": 0,
+    });
+    const { c } = make();
+    const [cat] = await c.getCacheCategories();
+    expect(cat.ageInDays).toBe(200);
+    expect(cat.safety).toBe("safe");
+  });
+
+  it("fails closed to caution when the source walk exceeds its budget", async () => {
+    mk({
+      "/r/a/Cargo.toml": 200,
+      "/r/a/target/x": 200,
+      "/r/a/src/a.rs": 200,
+      "/r/a/src/b.rs": 200,
+    });
+    const { c } = make({}, { srcBudget: 2 });
+    const [cat] = await c.getCacheCategories();
+    expect(cat.safety).toBe("caution");
+    expect(cat.description).toContain("unverified");
+  });
+
+  it("gives distinct ids to paths whose slugs collide", () => {
+    expect(categoryIdFor("/r/My App/node_modules")).not.toBe(
+      categoryIdFor("/r/My-App/node_modules"),
+    );
+    expect(categoryIdFor("/r/日本/target")).not.toBe(
+      categoryIdFor("/r/中文/target"),
+    );
+  });
+
+  it("scans through a symlinked root", async () => {
+    mk({ "/real/a/Cargo.toml": 200, "/real/a/target/x": 200 });
+    vol.symlinkSync("/real", "/link");
+    const { c } = make({}, { roots: ["/link"] });
+    expect(await c.isAvailable()).toBe(true);
+    expect(await paths(c)).toEqual(["/real/a/target"]);
   });
 
   it("tiers by age; .venv and .claude/worktrees are always caution", async () => {
@@ -249,7 +307,7 @@ describe("project-artifacts clear", () => {
     expect(run.mock.calls.filter((x) => x[0] === "lsof")).toHaveLength(1);
   });
 
-  it("outside a git repo it skips the git checks but still clears", async () => {
+  it("outside a git repo it skips (fail closed) and says why", async () => {
     const { c } = make({
       revParse: {
         stdout: "",
@@ -258,8 +316,26 @@ describe("project-artifacts clear", () => {
       },
     });
     const r = await c.clearByCategory([ID], false);
-    expect(r.clearedPaths).toEqual(["/r/a/target"]);
-    expect(vol.readdirSync("/r/a/target")).toEqual([]);
+    expect(r.clearedPaths).toEqual([]);
+    expect(r.error).toMatch(/skipped by safety checks/);
+    expect(vol.existsSync("/r/a/target/debug/x")).toBe(true);
+  });
+
+  it("says the process check is unavailable when lsof is missing", async () => {
+    const { c } = make({
+      lsof: Object.assign(new Error("spawn lsof ENOENT"), { code: "ENOENT" }),
+    });
+    const r = await c.clearByCategory([ID], false);
+    expect(r.clearedPaths).toEqual([]);
+    expect(r.error).toMatch(/process check unavailable/);
+  });
+
+  it("does not filter lsof by command name", async () => {
+    const { c, run } = make();
+    await c.clearByCategory([ID], false);
+    const args = run.mock.calls.find((x) => x[0] === "lsof")![1] as string[];
+    expect(args).not.toContain("-c");
+    expect(args).toContain("cwd,txt");
   });
 
   const skips: [string, Fakes, (() => void)?][] = [
@@ -274,6 +350,24 @@ describe("project-artifacts clear", () => {
     [
       "git rev-parse fails oddly",
       { revParse: { stdout: "", stderr: "boom", code: 1 } },
+    ],
+    [
+      "not ignored by git",
+      { checkIgnore: { stdout: "", stderr: "", code: 1 } },
+    ],
+    [
+      "git check-ignore fails",
+      { checkIgnore: { stdout: "", stderr: "boom", code: 128 } },
+    ],
+    [
+      "a framework Python holds the repo",
+      {
+        lsof: {
+          stdout: "p9\ncPython\nn/r/a/.venv/bin/python\n",
+          stderr: "",
+          code: 0,
+        },
+      },
     ],
     ["index.lock present", {}, () => mk({ "/r/a/.git/index.lock": 0 })],
     [

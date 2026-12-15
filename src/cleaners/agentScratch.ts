@@ -11,6 +11,7 @@ import * as os from "os";
 import * as path from "path";
 import { printVerbose } from "../utils/cli";
 import { config } from "../config";
+import { resolveVolume } from "../utils/volumes";
 import { analyzeTree, isWithinRoots, TmpFs, WalkBudget } from "./tmp";
 
 /**
@@ -65,6 +66,8 @@ const CLAUDE_SESSION_DIRS = [
   "paste-cache",
 ];
 const QUARANTINE_PREFIX = ".cache-quarantine-";
+/** Shown by clean for held bytes: they sit in the trash, not in UB backups. */
+export const HELD_NOTE = `held in ${TRASH_DIR} (space is freed when the trash is purged, after a second approval)`;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // Per-candidate walk bounds; hitting one skips the candidate (fail closed).
 const MAX_NODES = 200_000;
@@ -77,6 +80,12 @@ export function clampTrashDays(v: unknown): number {
   if (typeof v !== "number" || !Number.isFinite(v)) return 2;
   return Math.min(2, Math.max(1, Math.round(v)));
 }
+
+/** darwin/win32 filesystems are case-insensitive: "MyAgent" and "myagent" are one folder. */
+const foldName = (n: string): string =>
+  process.platform === "darwin" || process.platform === "win32"
+    ? n.toLowerCase()
+    : n;
 
 function strings(v: unknown): string[] {
   return Array.isArray(v)
@@ -130,6 +139,8 @@ export class AgentScratchCleaner extends BaseCleaner {
   private cached: { at: number; cats: CacheCategory[] } | null = null;
   private held = 0;
   private notCleared = 0;
+  /** Bytes actually deleted or purged, by volume (moves and skips are not freed). */
+  private freedByVolume: Record<string, number> = {};
 
   constructor(deps: AgentScratchDeps = {}) {
     super();
@@ -251,11 +262,11 @@ export class AgentScratchCleaner extends BaseCleaner {
     const now = this.now();
     const deadline = Date.now() + GLOBAL_MS;
     const cats: CacheCategory[] = [];
-    const active = new Set(activeNames);
+    const active = new Set(activeNames.map(foldName));
 
     const addMove = async (p: string, root: string, label: string) => {
       const name = path.basename(p);
-      if (active.has(name) || name === TRASH_DIR) return;
+      if (active.has(foldName(name)) || name === TRASH_DIR) return;
       const r = await this.idleSize(p, SCRATCH_IDLE_DAYS, deadline);
       if (!r || r.size <= 0) return;
       this.plan.set(p, { action: "move", root, size: r.size });
@@ -373,12 +384,19 @@ export class AgentScratchCleaner extends BaseCleaner {
         const planned = this.plan.get(p);
         if (planned?.action === "move") held += planned.size;
       }
-      return { ...r, sizeAfter: held, heldBytes: held };
+      return {
+        ...r,
+        sizeAfter: held,
+        heldBytes: held,
+        ...(held > 0 && { heldNote: HELD_NOTE }),
+      };
     }
     return {
       ...r,
       sizeAfter: this.held + this.notCleared,
       heldBytes: this.held,
+      ...(this.held > 0 && { heldNote: HELD_NOTE }),
+      volumeBreakdown: this.freedByVolume,
     };
   }
 
@@ -389,6 +407,7 @@ export class AgentScratchCleaner extends BaseCleaner {
     protectedPaths?: string[],
   ): Promise<ClearResult> {
     this.held = this.notCleared = 0;
+    this.freedByVolume = {};
     const r = await super.clear(dryRun, criteria, cacheInfo, protectedPaths);
     return this.account(r, dryRun);
   }
@@ -401,6 +420,7 @@ export class AgentScratchCleaner extends BaseCleaner {
     allowManualIds?: string[],
   ): Promise<ClearResult> {
     this.held = this.notCleared = 0;
+    this.freedByVolume = {};
     const r = await super.clearByCategory(
       categoryIds,
       dryRun,
@@ -444,10 +464,18 @@ export class AgentScratchCleaner extends BaseCleaner {
         return skip("recently active");
       }
       if (planned.action !== "move") {
+        // Resolve the volume first: the path is gone after the rm.
+        const volume = await resolveVolume(real);
         await this.fs.rm(real, { recursive: true, force: true });
+        this.freedByVolume[volume] =
+          (this.freedByVolume[volume] || 0) + planned.size;
         return;
       }
-      if (this.settings().activeNames.includes(path.basename(real))) {
+      if (
+        this.settings()
+          .activeNames.map(foldName)
+          .includes(foldName(path.basename(real)))
+      ) {
         return skip("active name");
       }
       const base = await this.trashBase(real);

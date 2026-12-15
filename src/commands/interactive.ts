@@ -386,11 +386,19 @@ export const interactiveCommand = new Command("interactive")
           // Display results
           let totalFreed = 0;
           let totalHeld = 0;
+          let noteHeld = 0;
+          const heldNotes: string[] = [];
           results.forEach((result: any) => {
             const emoji = result.success ? "✅" : "❌";
             const freed = freedBytes(result, isDryRun);
             totalFreed += freed;
             totalHeld += result.heldBytes || 0;
+            if (result.heldNote && result.heldBytes) {
+              heldNotes.push(
+                `${result.name}: ${formatSizeWithColor(result.heldBytes)} ${result.heldNote}`,
+              );
+              noteHeld += result.heldBytes;
+            }
 
             if (result.success) {
               const freedStr =
@@ -424,9 +432,14 @@ export const interactiveCommand = new Command("interactive")
           } else {
             console.log(pc.yellow("   No space was freed\n"));
           }
-          if (totalHeld > 0) {
+          if (totalHeld - noteHeld > 0) {
             console.log(
-              `   ${isDryRun ? "Would be held" : "Held"} in backups: ${formatSizeWithColor(totalHeld)} (${BACKUP_RELEASE})\n`,
+              `   ${isDryRun ? "Would be held" : "Held"} in backups: ${formatSizeWithColor(totalHeld - noteHeld)} (${BACKUP_RELEASE})\n`,
+            );
+          }
+          for (const note of heldNotes) {
+            console.log(
+              `   ${isDryRun ? "Would be held: " : "Held: "}${note}\n`,
             );
           }
 

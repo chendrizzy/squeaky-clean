@@ -7,6 +7,8 @@ import {
   ClearResult,
   SafetyTier,
 } from "../types";
+import { createHash } from "crypto";
+import { realpathSync } from "fs";
 import { readdir, lstat, realpath } from "fs/promises";
 import * as os from "os";
 import * as path from "path";
@@ -25,7 +27,7 @@ import { run as execRun } from "../ub/exec";
 export const MAX_DEPTH = 5; // artifact folder depth below a root
 export const NODE_BUDGET = 50_000; // directory entries read per scan
 export const INNER_BUDGET = 20_000; // entries read inside one artifact for its idle clock
-const SRC_BUDGET = 200; // top-level entries of a project dir read for its idle clock
+export const SRC_BUDGET = 10_000; // entries read in a project dir (outside artifacts and .git) for its idle clock
 const SCAN_TTL_MS = 60_000;
 const GIT_TIMEOUT = 15_000;
 const LSOF_TIMEOUT = 30_000;
@@ -54,21 +56,6 @@ const RULES: Record<string, (files: Set<string>) => boolean> = {
 /** Never walked into: artifact names (matched or not) and git internals. */
 const NO_DESCEND = new Set([...Object.keys(RULES), ".git"]);
 
-export const BUILD_TOOLS = [
-  "cargo",
-  "rustc",
-  "node",
-  "npm",
-  "pnpm",
-  "yarn",
-  "bun",
-  "vite",
-  "next",
-  "python",
-  "xcodebuild",
-  "gradle",
-];
-
 type RunFn = typeof execRun;
 
 export interface ProjectArtifactsOptions {
@@ -78,6 +65,7 @@ export interface ProjectArtifactsOptions {
   now?: () => number;
   nodeBudget?: number;
   innerBudget?: number;
+  srcBudget?: number;
 }
 
 interface ScanMeta {
@@ -113,8 +101,14 @@ export function projectArtifactRoots(): string[] {
   return readSetting("roots");
 }
 
+/** APFS and NTFS are case-insensitive by default, so fold before comparing. */
+const fold = (p: string): string =>
+  process.platform === "darwin" || process.platform === "win32"
+    ? p.toLowerCase()
+    : p;
+
 function isUnder(p: string, prefix: string): boolean {
-  const rel = path.relative(prefix, p);
+  const rel = path.relative(fold(prefix), fold(p));
   return (
     rel === "" || (rel.split(path.sep)[0] !== ".." && !path.isAbsolute(rel))
   );
@@ -126,11 +120,39 @@ export function isUnderProjectArtifactRoots(
   roots: string[] = projectArtifactRoots(),
 ): boolean {
   const abs = path.resolve(p);
-  return roots.some((r) => isUnder(abs, r));
+  return roots.some((r) => {
+    let real = r;
+    try {
+      real = realpathSync(r); // a symlinked root is scanned by its real path
+    } catch {
+      /* missing root: compare the configured path only */
+    }
+    return isUnder(abs, r) || isUnder(abs, real);
+  });
+}
+
+/**
+ * True when `p` sits inside an artifact folder (node_modules, target, ...)
+ * under the configured roots: project-artifacts offers that whole folder, so
+ * other cleaners must not list their nested caches (double count, double delete).
+ */
+export function isInsideProjectArtifact(
+  p: string,
+  roots: string[] = projectArtifactRoots(),
+): boolean {
+  return (
+    path
+      .resolve(p)
+      .split(path.sep)
+      .some((seg) => seg in RULES) && isUnderProjectArtifactRoots(p, roots)
+  );
 }
 
 export function categoryIdFor(p: string): string {
-  return `project-artifacts:${p.replace(/[^a-zA-Z0-9._/\\-]+/g, "-")}`;
+  // The readable slug is lossy ("My App" and "My-App" collapse), so a hash of
+  // the exact path keeps distinct artifacts on distinct ids.
+  const hash = createHash("sha1").update(p).digest("hex").slice(0, 8);
+  return `project-artifacts:${p.replace(/[^a-zA-Z0-9._/\\-]+/g, "-")}#${hash}`;
 }
 
 export function tierFor(
@@ -178,6 +200,20 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
     );
   }
 
+  /** Excludes plus their real paths, so an exclude written through a symlink still applies. */
+  private async resolvedExcludes(): Promise<string[]> {
+    const out = new Set<string>();
+    for (const e of this.excludes()) {
+      out.add(e);
+      try {
+        out.add(await realpath(e));
+      } catch {
+        /* missing: keep the plain path */
+      }
+    }
+    return [...out];
+  }
+
   private now(): number {
     return this.opts.now?.() ?? Date.now();
   }
@@ -189,7 +225,7 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
   async isAvailable(): Promise<boolean> {
     for (const r of this.roots()) {
       try {
-        const st = await lstat(r);
+        const st = await lstat(await realpath(r));
         if (st.isDirectory()) return true;
       } catch {
         /* missing root */
@@ -228,15 +264,21 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
   > {
     this.scanned.clear();
     this.lastScanPartial = false;
-    const excludes = this.excludes();
+    const excludes = await this.resolvedExcludes();
     const out: { artifact: string; projectDir: string }[] = [];
     let nodes = 0;
 
-    for (const root of this.roots()) {
+    for (const configured of this.roots()) {
+      // Resolve the ROOT itself (agent-scratch does too); nothing below it is
+      // ever followed.
+      let root: string;
       try {
-        const st = await lstat(root);
-        if (!st.isDirectory()) continue; // a symlinked root is not crossed either
+        root = await realpath(configured);
+        if (!(await lstat(root)).isDirectory()) throw new Error("not a dir");
       } catch {
+        printVerbose(
+          `project-artifacts: root ${configured} skipped (not a readable directory)`,
+        );
         continue;
       }
       const queue: { dir: string; depth: number }[] = [{ dir: root, depth: 0 }];
@@ -291,16 +333,17 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
     const st = await lstat(artifact);
     this.scanned.set(artifact, { dev: st.dev, projectDir });
 
-    const src = await this.newestTopLevelFile(projectDir);
+    const src = await this.newestSource(projectDir);
     const inner = await this.newestInside(artifact, st.mtimeMs);
-    const newest = Math.max(src, inner.newest);
+    const complete = src.complete && inner.complete;
+    const newest = Math.max(src.newest, inner.newest);
     const idleDays = Math.floor((this.now() - newest) / DAY);
-    const safety = tierFor(artifact, idleDays, inner.complete);
+    const safety = tierFor(artifact, idleDays, complete);
 
     return {
       id: categoryIdFor(artifact),
       name: `${path.basename(projectDir)}/${path.basename(artifact)}`,
-      description: inner.complete
+      description: complete
         ? `${artifact} (idle ${idleDays}d)`
         : `${artifact} (idle clock unverified: too many files)`,
       paths: [artifact],
@@ -316,26 +359,43 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
     };
   }
 
-  /** Newest mtime among the project dir's top-level files (manifest, lockfile, sources). */
-  private async newestTopLevelFile(projectDir: string): Promise<number> {
+  /**
+   * Newest file mtime in the project dir outside artifact folders and
+   * .git (sources, manifests, lockfiles), breadth-first, never through
+   * symlinks. Over budget or unreadable: incomplete, so the tier fails closed.
+   */
+  private async newestSource(
+    projectDir: string,
+  ): Promise<{ newest: number; complete: boolean }> {
     let newest = 0;
-    try {
-      const entries = await readdir(projectDir, { withFileTypes: true });
-      for (const e of entries.slice(0, SRC_BUDGET)) {
-        if (!e.isFile()) continue;
+    let nodes = 0;
+    const budget = this.opts.srcBudget ?? SRC_BUDGET;
+    const queue = [projectDir];
+    while (queue.length) {
+      const d = queue.shift()!;
+      let entries;
+      try {
+        entries = await readdir(d, { withFileTypes: true });
+      } catch {
+        return { newest, complete: false };
+      }
+      nodes += entries.length;
+      if (nodes > budget) return { newest, complete: false };
+      for (const e of entries) {
+        const name = String(e.name);
+        if (e.isDirectory() && NO_DESCEND.has(name)) continue;
+        const p = path.join(d, name);
         try {
-          newest = Math.max(
-            newest,
-            (await lstat(path.join(projectDir, String(e.name)))).mtimeMs,
-          );
+          const st = await lstat(p);
+          // Files only: a directory's mtime moves on any add/remove, which says nothing about edits.
+          if (st.isDirectory()) queue.push(p);
+          else newest = Math.max(newest, st.mtimeMs);
         } catch {
-          /* vanished */
+          return { newest, complete: false };
         }
       }
-    } catch {
-      /* unreadable: the artifact clock still applies */
     }
-    return newest;
+    return { newest, complete: true };
   }
 
   /** Newest mtime inside the artifact, breadth-first, never through symlinks. */
@@ -411,6 +471,10 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
     try {
       const r = await fn();
       if (this.skipped.size === 0) return r;
+      const why =
+        this.holders === null
+          ? "process check unavailable (lsof missing or failed); nothing was deleted"
+          : `${this.skipped.size} artifact(s) skipped by safety checks (run with -v for reasons)`;
       const cats = await this.getCacheCategories();
       const kept = cats.filter(
         (c) =>
@@ -419,6 +483,7 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
       );
       return {
         ...r,
+        error: r.error ? `${r.error}; ${why}` : why,
         sizeBefore: kept.reduce((s, c) => s + (c.size ?? 0), 0),
         clearedPaths: r.clearedPaths.filter((p) => !this.skipped.has(p)),
         clearedCategories: kept.map((c) => c.id),
@@ -434,15 +499,16 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
     }
   }
 
-  /** Build-tool processes and every path they hold (cwd included); null when lsof cannot answer. */
+  /** Processes and every cwd/mapped path they hold (cwd included); null when lsof cannot answer. */
   private async buildToolHolders(): Promise<Holder[] | null> {
     if (process.platform === "win32") return null; // no lsof: list, never delete
-    const args = ["+c", "0", "-n", "-P", "-w", "-F", "pcn"];
-    for (const t of BUILD_TOOLS) args.push("-c", t);
+    // No command-name filter (lsof -c is case-sensitive and prefix-only: it
+    // misses framework "Python", "java", rust-analyzer, ...). Any process whose
+    // cwd or mapped binary/library sits in the repo counts, whatever its name.
+    const args = ["+c", "0", "-n", "-P", "-w", "-F", "pcn", "-d", "cwd,txt"];
     try {
       const r = await this.run("lsof", args, LSOF_TIMEOUT);
-      // lsof exits 1 whenever any -c name matched nothing (normal here); -w mutes
-      // warnings, so any stderr text or a higher code is a real failure.
+      // -w mutes warnings, so any stderr text or an exit code above 1 is a real failure.
       if (r.code > 1 || r.stderr.trim()) return null;
       const out: Holder[] = [];
       const self: Holder = { cmd: "", names: [] }; // our own node process is not a build
@@ -517,8 +583,19 @@ export class ProjectArtifactsCleaner extends BaseCleaner {
           if ((e as NodeJS.ErrnoException).code !== "ENOENT")
             return this.skip(p, "cannot check index.lock");
         }
+        // Only known build output may go: it must be gitignored, not merely untracked.
+        const ign = await this.run(
+          "git",
+          ["-C", meta.projectDir, "check-ignore", "-q", "--", path.basename(p)],
+          GIT_TIMEOUT,
+        );
+        if (ign.code === 1) return this.skip(p, "not ignored by git");
+        if (ign.code !== 0) return this.skip(p, "git check-ignore failed");
       } else if (!/not a git repository/i.test(rev.stderr)) {
         return this.skip(p, "git check failed");
+      } else {
+        // Fail closed: outside a repo nothing proves this is regenerable output.
+        return this.skip(p, "not in a git repository");
       }
 
       const scopes = new Set([scope]);
