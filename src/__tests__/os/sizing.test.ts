@@ -70,7 +70,8 @@ describe(`getDirectorySize (real filesystem, ${os.platform()})`, () => {
     await fs.mkdir(real);
     await fs.writeFile(path.join(real, "big.bin"), Buffer.alloc(256 * 1024));
     const link = path.join(tmp, "link-to-target");
-    await fs.symlink(real, link);
+    // "dir": Node 18 fs.promises does not autodetect, and makes a file link on Windows.
+    await fs.symlink(real, link, "dir");
 
     expect(await getDirectorySize(link)).toBeGreaterThanOrEqual(256 * 1024);
   });
