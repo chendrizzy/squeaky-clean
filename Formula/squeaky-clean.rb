@@ -1,8 +1,8 @@
 class SqueakyClean < Formula
   desc "Smart, safe, configurable cache cleaner CLI for 25+ dev tools"
   homepage "https://github.com/chendrizzy/squeaky-clean"
-  url "https://registry.npmjs.org/squeaky-clean/-/squeaky-clean-0.6.14.tgz"
-  sha256 "6740703604afe8132e16eba8d222d1654ac7089deeeb0130399bc28c3ccad5b5"
+  url "https://registry.npmjs.org/squeaky-clean/-/squeaky-clean-0.6.15.tgz"
+  sha256 "538dc5145d82eea10b14a8b2e0107b2f970ce5849b2f6d0da7ed0e445709a926"
   license "MIT"
 
   depends_on "node"
