@@ -140,4 +140,57 @@ describe("ConfigManager strict load and atomic save", () => {
       "config.json",
     ]);
   });
+
+  describe("setPersistent", () => {
+    const custom = () => {
+      fs.mkdirSync("/tmp/cfg", { recursive: true });
+      fs.writeFileSync("/tmp/cfg/c.json", '{"tools": {"npm": false}}');
+      const m = new ConfigManager();
+      m.loadCustomConfig("/tmp/cfg/c.json");
+      return m;
+    };
+
+    it("writes the merged config atomically to the --config file, not the default path", () => {
+      const m = custom();
+      m.setPersistent({ diskWatch: { enabled: true } } as any);
+      const onDisk = JSON.parse(fs.readFileSync("/tmp/cfg/c.json", "utf-8"));
+      expect(onDisk.diskWatch.enabled).toBe(true);
+      expect(onDisk.tools.npm).toBe(false);
+      expect(m.get().diskWatch?.enabled).toBe(true);
+      expect(fs.readdirSync("/tmp/cfg")).toEqual(["c.json"]);
+      expect(fs.existsSync(new ConfigManager().getConfigPath())).toBe(false);
+    });
+
+    it("without a custom config behaves like set() and saves the default file", () => {
+      const m = new ConfigManager();
+      m.setPersistent({ output: { verbose: true } } as any);
+      expect(
+        JSON.parse(fs.readFileSync(m.getConfigPath(), "utf-8")).output.verbose,
+      ).toBe(true);
+    });
+
+    it("a failed write throws and leaves no temp file", () => {
+      const m = custom();
+      const orig = mfs.renameSync;
+      (mfs as any).renameSync = () => {
+        throw new Error("EIO");
+      };
+      try {
+        expect(() => m.setPersistent({ diskWatch: {} } as any)).toThrow("EIO");
+      } finally {
+        (mfs as any).renameSync = orig;
+      }
+      expect(fs.readdirSync("/tmp/cfg")).toEqual(["c.json"]);
+    });
+
+    it("set() with a custom config still does not write", () => {
+      const m = custom();
+      m.set({ diskWatch: { enabled: true } } as any);
+      expect(fs.readFileSync("/tmp/cfg/c.json", "utf-8")).toBe(
+        '{"tools": {"npm": false}}',
+      );
+      expect(m.getCustomConfigPath()).toBe("/tmp/cfg/c.json");
+      expect(new ConfigManager().getCustomConfigPath()).toBeNull();
+    });
+  });
 });

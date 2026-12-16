@@ -1,8 +1,9 @@
 // Approval gate for `watch review` (plan §7 steps 2-3). Answers come only from /dev/tty,
 // never stdin/stdout, and review refuses under known pty hosts or agent processes.
+// An attached tmux/screen session is allowed (the owner may work in tmux); a detached one is refused,
+// because `tmux new -d` / `screen -dm` then send-keys would answer the prompts.
 // Residual (plan §0): a same-user process that types into the owner's terminal passes, and so does a
-// daemonized pty host: `tmux new -d` / `screen -dm` reparent to launchd, then send-keys answers the
-// prompts. Not refused by name (the owner may work in tmux); Touch ID / out-of-band code is P5 (Q2).
+// client attached from another pty; Touch ID / out-of-band code is P5 (Q2).
 import * as fs from "fs";
 import * as path from "path";
 import * as tty from "tty";
@@ -21,6 +22,8 @@ export interface AncestryDeps {
   /** first pid to inspect (default: process.ppid) */
   startPid?: number;
   run?: typeof execRun;
+  /** environment for the TMUX / STY lookups (default: process.env) */
+  env?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -45,6 +48,7 @@ export async function checkAncestry(
   deps: AncestryDeps = {},
 ): Promise<AncestryResult> {
   const run = deps.run ?? execRun;
+  const env = deps.env ?? process.env;
   let pid = deps.startPid ?? process.ppid;
   for (let step = 0; step < MAX_ANCESTRY_STEPS && pid > 1; step++) {
     let line: string;
@@ -61,7 +65,11 @@ export async function checkAncestry(
     const m = /^(\d+)\s+(.+)$/.exec(line);
     if (!m) return { ok: false, name: `an unknown process (ps failed)` };
     const comm = m[2].trim();
-    if (isRefusedAncestor(comm)) return { ok: false, name: displayName(comm) };
+    const mux = muxKind(comm);
+    if (mux && !(await muxAttached(run, mux, env)))
+      return { ok: false, name: `a detached ${mux} session` };
+    if (!mux && isRefusedAncestor(comm))
+      return { ok: false, name: displayName(comm) };
     // comm is the program file; a node-hosted agent shows as `node`, so check its script too.
     const argv = await readArgs(run, pid);
     if (argv === null)
@@ -74,6 +82,40 @@ export async function checkAncestry(
   if (pid > 1)
     return { ok: false, name: "an unknown process (ancestry too deep)" };
   return { ok: true };
+}
+
+function muxKind(comm: string): "tmux" | "screen" | null {
+  const base = path.basename(comm.trim()).replace(/^-/, "").toLowerCase();
+  return base === "tmux" ? "tmux" : base === "screen" ? "screen" : null;
+}
+
+/** Fail closed: true only when the session this process runs in has an attached client. */
+async function muxAttached(
+  run: typeof execRun,
+  mux: "tmux" | "screen",
+  env: NodeJS.ProcessEnv,
+): Promise<boolean> {
+  try {
+    if (mux === "tmux") {
+      if (!env.TMUX) return false;
+      const r = await run(
+        "tmux",
+        ["display-message", "-p", "#{session_attached}"],
+        PS_TIMEOUT_MS,
+      );
+      const out = r.stdout.trim();
+      return r.code === 0 && /^\d+$/.test(out) && Number(out) >= 1;
+    }
+    if (!env.STY) return false;
+    // `screen -ls` exits non-zero normally, so judge by its output.
+    const r = await run("screen", ["-ls"], PS_TIMEOUT_MS);
+    const sty = env.STY;
+    return r.stdout
+      .split("\n")
+      .some((l) => l.includes(sty) && l.includes("(Attached)"));
+  } catch {
+    return false;
+  }
 }
 
 function displayName(comm: string): string {
