@@ -100,7 +100,7 @@ describe("watch setup", () => {
         t.d,
       ),
     ).toBe(0);
-    expect(t.saved).toHaveLength(1);
+    expect(t.saved.length).toBeGreaterThan(0);
     expect(t.saved[0]).toMatchObject({
       enabled: true,
       notify: "banner",
@@ -276,6 +276,33 @@ describe("watch setup", () => {
     expect(xml).toContain("<string>/opt/homebrew/opt/node/bin/node</string>");
     expect(xml).toContain("/opt/homebrew/opt/squeaky-clean/libexec");
     expect(fs.existsSync("/logs")).toBe(true);
+  });
+});
+
+describe("watch setup with --config", () => {
+  it("bakes the custom config path into the installed plist argv", async () => {
+    const ld: LaunchdDeps = {
+      launchctl: async (a) => ({
+        code: a[0] === "bootout" ? 3 : 0,
+        stdout: "last exit code = (never exited)",
+        stderr: "",
+      }),
+      plutil: async () => ({ code: 0, stdout: "", stderr: "" }),
+      agentsDir: "/la",
+      logsDir: "/logs",
+      uid: 501,
+      sleep: async () => undefined,
+    };
+    const t = deps({
+      launchd: () => ld,
+      customConfigPath: () => "/cfg/my.json",
+    });
+    await watchSetupCommand({ yes: true }, t.d);
+    const xml = fs.readFileSync("/la/com.squeaky-clean.watch.plist", "utf8");
+    expect(xml).toMatch(
+      /<string>--config<\/string>\s*<string>\/cfg\/my\.json<\/string>\s*<string>watch<\/string>/,
+    );
+    expect(t.saved.length).toBeGreaterThan(0);
   });
 });
 

@@ -58,6 +58,26 @@ beforeEach(() => {
 });
 
 describe("buildPlist / watchSpec", () => {
+  it("puts --config before the subcommand only when a config path is given", () => {
+    const rt = { node: "/n/node", cli: "/c/cli.js" };
+    expect(watchSpec(rt, "/h", LOGS).argv).toEqual([
+      "/n/node",
+      "/c/cli.js",
+      "watch",
+      "check",
+      "--background",
+    ]);
+    expect(watchSpec(rt, "/h", LOGS, "/etc/sq/my.json").argv).toEqual([
+      "/n/node",
+      "/c/cli.js",
+      "--config",
+      "/etc/sq/my.json",
+      "watch",
+      "check",
+      "--background",
+    ]);
+  });
+
   it("builds the §7 plist with escaping", () => {
     const xml = buildPlist(spec());
     expect(xml).toContain(`<string>${WATCH_LABEL}</string>`);

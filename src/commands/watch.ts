@@ -123,6 +123,8 @@ export interface WatchCmdDeps {
   /** whole user config, strict (throws when corrupt) */
   loadConfig(): UserConfig;
   saveDiskWatch(dw: DiskWatchConfig): void;
+  /** the --config file in use, else null; the installed agent must read the same file */
+  customConfigPath(): string | null;
   checkDeps(): CheckDeps;
   /** foreground estimate scan; a lazy import so nothing else loads the cleaners */
   scan: EstimateScanner;
@@ -177,7 +179,8 @@ function resolveDeps(over: Partial<WatchCmdDeps>): WatchCmdDeps {
     paths: watchPaths(),
     volumes: defaultVolumeDeps,
     loadConfig: () => config.loadStrict(),
-    saveDiskWatch: (dw) => config.set({ diskWatch: dw }),
+    saveDiskWatch: (dw) => config.setPersistent({ diskWatch: dw }),
+    customConfigPath: () => config.getCustomConfigPath(),
     checkDeps: () => ({
       ...defaultCheckDeps(),
       platform: d.platform,
@@ -764,7 +767,14 @@ function planPlist(d: WatchCmdDeps, lenient: boolean): string {
     console.error(`warning: install would refuse: ${(e as Error).message}`);
     r = { node: rt.execPath, cli: rt.cliPath };
   }
-  return buildPlist(watchSpec(r, os.homedir(), d.launchd().logsDir));
+  return buildPlist(
+    watchSpec(
+      r,
+      os.homedir(),
+      d.launchd().logsDir,
+      d.customConfigPath() ?? undefined,
+    ),
+  );
 }
 
 async function doInstall(d: WatchCmdDeps): Promise<number> {
@@ -774,6 +784,7 @@ async function doInstall(d: WatchCmdDeps): Promise<number> {
     resolveRuntime(rt.execPath, rt.cliPath),
     os.homedir(),
     ld.logsDir,
+    d.customConfigPath() ?? undefined,
   );
   let ids: string[] = [];
   const parsed = parseDiskWatch(d.loadConfig().diskWatch);

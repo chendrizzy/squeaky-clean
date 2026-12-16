@@ -154,6 +154,8 @@ export function watchSpec(
   runtime: { node: string; cli: string },
   home: string,
   logsDir: string,
+  /** absolute --config path the agent must run with (global option, before the subcommand) */
+  configPath?: string,
 ): PlistSpec {
   const nodeDir = runtime.node.slice(0, runtime.node.lastIndexOf("/"));
   const pathDirs = [
@@ -166,7 +168,14 @@ export function watchSpec(
   ].filter((d, i, a) => d && a.indexOf(d) === i);
   return {
     label: WATCH_LABEL,
-    argv: [runtime.node, runtime.cli, "watch", "check", "--background"],
+    argv: [
+      runtime.node,
+      runtime.cli,
+      ...(configPath ? ["--config", configPath] : []),
+      "watch",
+      "check",
+      "--background",
+    ],
     triggers: {
       runAtLoad: true,
       startInterval: 300,

@@ -280,6 +280,38 @@ class ConfigManager {
   }
 
   /**
+   * Like set(), but a --config file is written too (atomic temp + rename), so
+   * a command whose whole point is saving (watch setup) lands where the
+   * background agent will read it. Without --config it is exactly set().
+   */
+  setPersistent(partial: Partial<UserConfig>): void {
+    if (!this.customConfig || !this.customConfigPath) return this.set(partial);
+    const merged = this.deepMerge(this.customConfig, partial);
+    const file = this.customConfigPath;
+    const tmp = path.join(
+      path.dirname(file),
+      `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`,
+    );
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(merged, null, 2));
+      fs.renameSync(tmp, file);
+    } catch (e) {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        /* temp may not exist */
+      }
+      throw e;
+    }
+    this.customConfig = merged;
+  }
+
+  /** The --config file path when one was loaded, else null. */
+  getCustomConfigPath(): string | null {
+    return this.customConfigPath;
+  }
+
+  /**
    * Apply runtime-only overrides (session flags such as --json / --verbose /
    * --quiet / --no-color) WITHOUT writing to disk. Using a flag once must not
    * permanently rewrite the user's saved config.

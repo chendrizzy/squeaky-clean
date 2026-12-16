@@ -32,6 +32,85 @@ function fakePs(
   return { run, calls };
 }
 
+describe("checkAncestry under tmux/screen", () => {
+  const chain = (mux: string) =>
+    fakePs({ 50: "40 node", 40: `30 ${mux}`, 30: "1 -zsh" });
+  const withMux =
+    (
+      mux: string,
+      env: NodeJS.ProcessEnv,
+      reply: (
+        cmd: string,
+        args: string[],
+      ) => Promise<{
+        stdout: string;
+        stderr: string;
+        code: number;
+      }>,
+    ) =>
+    () => {
+      const ps = chain(mux);
+      const run = async (cmd: string, args: string[]) =>
+        cmd === "ps" ? ps.run(cmd, args) : reply(cmd, args);
+      return checkAncestry({ startPid: 50, run, env });
+    };
+  const ok =
+    (stdout: string, code = 0) =>
+    async () => ({
+      stdout,
+      stderr: "",
+      code,
+    });
+  const boom = async () => {
+    throw new Error("spawn tmux ENOENT");
+  };
+
+  it("allows an attached tmux session", async () => {
+    expect(
+      await withMux("/opt/homebrew/bin/tmux", { TMUX: "/t,1,0" }, ok("1\n"))(),
+    ).toEqual({ ok: true });
+  });
+  it("refuses a detached tmux session", async () => {
+    expect(await withMux("tmux", { TMUX: "/t,1,0" }, ok("0\n"))()).toEqual({
+      ok: false,
+      name: "a detached tmux session",
+    });
+  });
+  it("refuses tmux when TMUX is unset", async () => {
+    expect(await withMux("tmux", {}, ok("1\n"))()).toEqual({
+      ok: false,
+      name: "a detached tmux session",
+    });
+  });
+  it("refuses tmux when the query throws", async () => {
+    expect(await withMux("tmux", { TMUX: "x" }, boom)()).toEqual({
+      ok: false,
+      name: "a detached tmux session",
+    });
+  });
+  const ls = (state: string) =>
+    ok(
+      `There is a screen on:\n\t123.pts-0.host\t(01/01/26 10:00:00)\t(${state})\n1 Socket in /tmp.\n`,
+      1,
+    );
+  it("allows an attached screen session (non-zero exit)", async () => {
+    expect(
+      await withMux("SCREEN", { STY: "123.pts-0.host" }, ls("Attached"))(),
+    ).toEqual({ ok: true });
+  });
+  it("refuses a detached screen session", async () => {
+    expect(
+      await withMux("screen", { STY: "123.pts-0.host" }, ls("Detached"))(),
+    ).toEqual({ ok: false, name: "a detached screen session" });
+  });
+  it("refuses screen when STY is unset", async () => {
+    expect(await withMux("screen", {}, ls("Attached"))()).toEqual({
+      ok: false,
+      name: "a detached screen session",
+    });
+  });
+});
+
 describe("checkAncestry", () => {
   it("allows a plain shell chain, node included", async () => {
     const { run } = fakePs({
