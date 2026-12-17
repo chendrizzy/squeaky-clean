@@ -573,8 +573,11 @@ npm run test:coverage
 - [ ] Tests pass: `npm test`
 - [ ] Linting passes: `npm run lint`
 - [ ] Code is formatted: `npm run format`
-- [ ] Documentation updated if needed
-- [ ] CHANGELOG.md updated for significant changes
+- [ ] Docs: CHANGELOG.md `[Unreleased]` entry for any `feat`/`fix`/`perf`/`revert` (the **Docs Check** CI job fails without one)
+- [ ] Docs: README.md / `docs/cli-reference.md` updated when commands, flags, or user-visible behaviour change
+
+The release workflow moves `[Unreleased]` under the new version heading automatically; do not edit version headings by hand.
+If a releasing PR genuinely needs no docs, add the `no-docs-needed` label or a `docs: not needed - <reason>` line to the PR body.
 
 ### PR Description Template
 

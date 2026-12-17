@@ -11,6 +11,7 @@ Complete reference for all Squeaky Clean commands and options.
 - [Utility Commands](#utility-commands)
 - [Update Command](#squeaky-update)
 - [Universal Binary Command](#squeaky-ub)
+- [Other Commands](#other-commands)
 - [Examples](#examples)
 
 ---
@@ -77,6 +78,8 @@ The CLI is the canonical terminal surface for the shared Squeaky Clean engine. T
 - [`update`](#squeaky-update) - Check for and install updates
 - [`ub`](#squeaky-ub) - Thin Universal Binaries on Apple Silicon
 - [`watch`](#squeaky-watch) - Notify when a drive runs low (macOS; never cleans)
+- [`free`](#squeaky-free) - Ask for free space on a level-2 drive (for coding agents)
+- [Other commands](#other-commands) - Cache categories, emoji mode, config doctor, ub restore/prune
 
 ---
 
@@ -691,6 +694,7 @@ Lists the mounted drives (and configured drives that are offline), asks for each
 - `--yes` - no prompts: watch every detected drive with the pre-filled or `--drive` minimums. It never picks a notifier for you; run `setup` without `--yes` once to choose one.
 - `--no-install` - save the config only.
 - `--print-plist` - print the LaunchAgent plist.
+- `--config <file>` (global option) - save `diskWatch` to that file (written atomically) instead of the default config. The installed agent runs `--config <file> watch check --background`, so it reads the same file.
 
 #### `status`
 
@@ -714,7 +718,7 @@ Config keys added with level 2: `diskWatch.defaults.snoozeHours` (default 4, 1-1
 
 Approves deletes for a level-2 drive. Only you, in your own terminal:
 
-1. It refuses when any parent process is `script`, `expect`, `unbuffer`, `python*` or a coding agent (`claude`, `codex`), and when `/dev/tty` cannot be opened. Answers are read from `/dev/tty`, never from stdin. There is no `--yes` and no `--force`. Each prompt times out after 10 minutes.
+1. It refuses when any parent process is `script`, `expect`, `unbuffer`, `python*` or a coding agent (`claude`, `codex`), and when `/dev/tty` cannot be opened. Inside tmux or screen it runs only when a client is attached to the session; a detached session (the `tmux new -d` plus `send-keys` route) is refused, and so is any case where it cannot tell (an error, a timeout, or missing `TMUX`/`STY`). Answers are read from `/dev/tty`, never from stdin. There is no `--yes` and no `--force`. Each prompt times out after 10 minutes.
 2. It picks the plan (the `planId` argument, the only plan, or a list) or, for a low level-2 drive with none, scans it read only and queues a plan. A plan lists the allowlisted cache folders on that drive with their tier and size; it expires after 24 hours.
 3. It shows a summary by cleaner and tier, the 15 biggest items and how many folders were not offered.
 4. Choose **Approve all ready**, **Pick** (groups, ready ones pre-ticked; expand a group for single items, 50 rows at most), **Defer** (1h / snoozeHours / 1d / 7d) or **Cancel**.
@@ -755,6 +759,30 @@ Without a terminal on stdout the output has sizes per cleaner and tier only: no 
 #### `pause` / `resume`
 
 `pause` stops notifications until `resume`, or for `--for` (`1h`, `8h`, `1d`, `7d`, or any `<n>h` / `<n>d`). Setting `SQUEAKY_WATCH_OFF=1` in the agent's environment also stops it.
+
+---
+
+## Other Commands
+
+### `squeaky categories`
+
+Alias `cats`. Show cache categories with usage patterns and safety tiers. Options: `-t, --tool <tool>`, `--type <type>`, `-v, --verbose`, and `--group-by <hierarchy>` (a single axis, an ordered list such as `tier,kind,app`, or `none`). Use it to find the IDs for `clean --categories`.
+
+### `squeaky emojis <mode>`
+
+Set emoji output to `on`, `off` or `minimal`.
+
+### `squeaky config doctor`
+
+Migrate a legacy config to the current format. Options: `-i, --input <path>`, `-o, --output <path>`, `--dry-run`. `squeaky doctor` runs the same migration as part of its checks.
+
+### `squeaky ub restore <app>` and `squeaky ub prune [app]`
+
+`restore` puts back an app's original binaries from the backup its last thin kept (pass the path to the `.app`). `prune` releases held backups early: one app's, or every app's with `--all`.
+
+### Global options not listed above
+
+`-q, --quiet` suppresses non-essential output, `--config <path>` uses a custom config file, and `--json` prints machine-readable output where a command supports it.
 
 ---
 

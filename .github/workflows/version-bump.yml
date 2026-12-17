@@ -163,6 +163,9 @@ jobs:
             sed -i "s/version: '[^']*'/version: '$NEW_VERSION'/" src/cli.ts
           fi
           
+          # Roll CHANGELOG [Unreleased] under the new version (same release commit).
+          node scripts/roll-changelog.mjs "$NEW_VERSION" "$(date -u +%F)"
+          
           echo "Bumped version to: $NEW_VERSION"
       
       - name: Install dependencies
@@ -180,7 +183,7 @@ jobs:
       - name: Commit version bump
         if: steps.check_commits.outputs.skip == 'false'
         run: |
-          git add package.json package-lock.json src/cli.ts
+          git add package.json package-lock.json src/cli.ts CHANGELOG.md
           git commit -m "chore(release): v${{ steps.version_bump.outputs.version }} [skip ci]"
           git push origin main
       

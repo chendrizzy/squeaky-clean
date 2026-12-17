@@ -66,10 +66,10 @@ Please confirm:
 
 ## 📖 Documentation
 
-- [ ] Updated README.md (if applicable)
+- [ ] Added a CHANGELOG.md `[Unreleased]` entry (required for feat/fix/perf/revert; the release workflow moves it under the version). No docs needed? Add the line `docs: not needed - <reason>` below or the `no-docs-needed` label
+- [ ] Updated README.md / docs/cli-reference.md when commands, flags, or visible behaviour change
 - [ ] Updated CLI help text (if applicable)
 - [ ] Updated configuration documentation (if applicable)
-- [ ] Updated CHANGELOG.md
 
 ## 🔗 Dependencies
 
