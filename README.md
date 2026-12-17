@@ -63,6 +63,12 @@ bun add -g squeaky-clean
 brew install chendrizzy/squeaky-clean/squeaky-clean
 ```
 
+If `brew upgrade squeaky-clean` fails with a TLS or certificate error, you may be behind a proxy that intercepts HTTPS (some security tools do this). Run the upgrade without the proxy variables:
+
+```bash
+env -u HTTPS_PROXY -u HTTP_PROXY brew upgrade squeaky-clean
+```
+
 ### Raycast Extension (macOS)
 
 Install the Raycast surface from the [Raycast Store](https://www.raycast.com/chendrizzy/squeaky-clean).
@@ -334,6 +340,7 @@ squeaky config --disable app-caches        # disable persistently
 ```bash
 squeaky watch setup                     # choose drives and minimums, test the banner, install
 squeaky watch setup --yes --drive "Macintosh HD=15" --drive BOLT=100   # no prompts
+squeaky watch setup --config ~/my-squeaky.json --yes   # save diskWatch to that file; the agent runs with the same --config
 squeaky watch status                    # free vs minimum, estimate and its age, agent health
 squeaky watch check                     # check now and measure what can be cleared (dry run)
 squeaky watch pause --for 8h            # or: squeaky watch resume
@@ -341,7 +348,7 @@ squeaky watch doctor                    # read-only health check
 squeaky watch uninstall                 # remove the agent; keeps config and history
 ```
 
-**Level 2 ("ask first").** Set a drive to level 2 (`squeaky watch setup --level 2`, or "Ask first" in the wizard) and its banner ends with `Run: squeaky watch review`. `review` scans the drive, lists the cache folders it may free (ready ones first; caution and manual ones under "needs a look", never pre-ticked) and deletes only what you approve, after a `y` (or, when a needs-a-look item is ticked, the drive's name typed). It reads answers only from your own terminal (`/dev/tty`) and refuses to run under `script`, `expect` or a coding agent. Every approval and delete is written to a hash-chained `audit.jsonl` in the watch home.
+**Level 2 ("ask first").** Set a drive to level 2 (`squeaky watch setup --level 2`, or "Ask first" in the wizard) and its banner ends with `Run: squeaky watch review`. `review` scans the drive, lists the cache folders it may free (ready ones first; caution and manual ones under "needs a look", never pre-ticked) and deletes only what you approve, after a `y` (or, when a needs-a-look item is ticked, the drive's name typed). It reads answers only from your own terminal (`/dev/tty`) and refuses to run under `script`, `expect` or a coding agent or a detached tmux/screen session. An attached tmux or screen session is fine; if `review` cannot tell whether a client is attached, it refuses. Every approval and delete is written to a hash-chained `audit.jsonl` in the watch home.
 
 ```bash
 squeaky watch review --dry-run          # show the plan and what would go; writes nothing

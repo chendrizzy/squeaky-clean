@@ -1,0 +1,30 @@
+name: Docs Check
+
+# A releasing PR (feat/fix/perf/revert) that changes src/ must update
+# CHANGELOG.md; the release workflow rolls [Unreleased] under the version.
+# Escape hatch: label `no-docs-needed` or a `docs: not needed - <reason>` line in the PR body.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  docs-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check docs updated
+        # Title, body and labels are untrusted: pass them through env, never
+        # interpolate ${{ }} into the shell.
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/check-docs-updated.sh
